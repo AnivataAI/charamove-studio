@@ -4,12 +4,33 @@
 // only the desktop shell runs.
 
 import type { Character } from './livliv/about'
-import type { AccountKnown, AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, MediaKept, ProjectFigure, StudioHost, Voice } from './host'
+import type { AccountKnown, AgentAnswer, AgentsPresent, Copying, Figure, ImageChosen, LivLivAccountKnown, LivLivMarketCharacter, LivLivRemoteCharacter, LivLivSampleCharacter, MediaKept, ProjectFigure, StudioHost, Voice } from './host'
 
 /** The image service it was told of: any key does, and what it draws is a stand-in. */
 let painter: ImageChosen | null = null
 let account: AccountKnown | null = null
 let access: import('./generation/types').JobAccess = 'basic'
+const livlivParam = typeof location === 'object' ? new URLSearchParams(location.search).get('livliv') : null
+let livlivAccount: LivLivAccountKnown | null = livlivParam === 'in'
+  ? { email: 'yuki@example.com', name: 'Yuki', ended: false }
+  : livlivParam === 'ended'
+    ? { email: 'yuki@example.com', name: 'Yuki', ended: true }
+    : null
+const LIVLIV_SAMPLE: LivLivRemoteCharacter[] = [
+  { id: 'c1a2', name: '小雪', picture: '/models/c1a2/avatar.webp?v=1', package: '/api/models/c1a2/export.livliv', rev: 'r1a2b3c4d5e60708' },
+  { id: 'c1a3', name: 'Aoi', picture: '/models/c1a3/avatar.webp?v=1', package: '/api/models/c1a3/export.livliv', rev: 'r2b3c4d5e6070809' },
+  { id: 'c1a4', name: 'Draft', picture: null, package: null, rev: 'r3c4d5e60708090a' },
+]
+const LIVLIV_MARKET_SAMPLE: LivLivMarketCharacter[] = [
+  { id: 'maple-2d', name: { zh: '红叶', ja: '紅葉', en: 'Maple' }, picture: '/api/market/media/public/maple/avatar.webp', rev: 'rel_v2', state: 'ok' },
+  { id: 'plus-girl', name: { zh: '星野', ja: '星野', en: 'Hoshino' }, picture: '/api/market/media/public/plus/avatar.webp', rev: 'rel_p1', state: 'plus_expired' },
+  { id: 'gone-char', name: { zh: '旧作', ja: '旧作', en: 'Archive' }, picture: null, rev: 'rel_g1', state: 'removed' },
+  { id: 'ref-char', name: { zh: '已退', ja: '返金済', en: 'Refunded' }, picture: null, rev: 'rel_r1', state: 'refunded' },
+]
+const LIVLIV_CURATED_SAMPLE: LivLivSampleCharacter[] = [
+  { id: 'd03ft', name: 'Nana', picture: '/app-samples/d03ft-11ebc1e2d9f0.webp', package: '/app-samples/d03ft-84a30f29fdea.livliv', rev: '84a30f29fdea' },
+  { id: 'k01', name: 'Sena', picture: '/app-samples/k01-0bf3e7bca0d0.webp', package: '/app-samples/k01-f676e4d2cf12.livliv', rev: 'f676e4d2cf12' },
+]
 
 const ROOT = '/@studio-dev-packages'
 
@@ -25,7 +46,14 @@ const told = new Map<string, Partial<Figure>>()
 /** Films and what was taken in for them, for as long as the page is open. */
 const films = new Map<string, { film: { id: string, name: string, figure?: { package: string } | null, others?: { figure: { package: string } }[], action?: { lines?: unknown } }, changed: number }>()
 const media = new Map<string, ArrayBuffer>()
-const characters = new Map<string, Character>()
+const characters = new Map<string, Character>(
+  livlivParam === 'in'
+    ? [
+        ['a'.repeat(64), { hash: 'a'.repeat(64), about: { name: '小雪', author: null, license: null, watermark: { kind: 'none', center: true } }, from: { id: 'c1a2', shelf: 'mine', rev: 'r1a2b3c4d5e60708' } }],
+        ['b'.repeat(64), { hash: 'b'.repeat(64), about: { name: '红叶', author: null, license: null, watermark: { kind: 'none', center: true } }, from: { id: 'maple-2d', shelf: 'market', rev: 'rel_v1' } }],
+      ]
+    : [],
+)
 let scenes: { id: string, scene: unknown }[] = []
 /** As a large file is copied, for `slowFiles` seconds, set by hand to see it. */
 async function slowly({ onShare, signal }: Copying): Promise<void> {
@@ -112,6 +140,10 @@ export const devHost: StudioHost = {
   },
   exportEngineBundle: async () => { throw new Error('needs the desktop app') },
   exportPicture: async () => { throw new Error('needs the desktop app') },
+  exportLivLiv: async (_dir, name, zip) => {
+    ;(globalThis as { madeLivLiv?: Blob }).madeLivLiv = new Blob([zip.slice()], { type: 'application/octet-stream' })
+    return `${name}.livliv`
+  },
   layGround: async () => { throw new Error('needs the desktop app') },
   layCut: async () => { throw new Error('needs the desktop app') },
   takeLayer: async () => { throw new Error('needs the desktop app') },
@@ -154,6 +186,35 @@ export const devHost: StudioHost = {
     await slowly(how)
     throw new Error('account-transfer-unavailable')
   },
+  livlivAccount: async () => livlivAccount,
+  livlivAccountBegin: async () => ({ code: 'LIVL-2486', wait: 2 }),
+  livlivAccountAsk: async () => ({ state: 'in', known: livlivAccount = { email: 'yuki@example.com', name: 'Yuki', ended: false } }),
+  livlivAccountStop: async () => {},
+  livlivAccountLook: async () => livlivAccount,
+  livlivAccountLeave: async () => {
+    livlivAccount = null
+    return true
+  },
+  livlivAccountOpen: async () => {},
+  livlivCharacters: async before => {
+    if (!livlivAccount || livlivAccount.ended) throw new Error('livliv-account-ended')
+    if (before) return { items: [{ id: 'c1a5', name: 'Hana', picture: '/models/c1a5/avatar.webp?v=1', package: '/api/models/c1a5/export.livliv', rev: 'r4d5e60708090a0b' }], next: null }
+    return { items: LIVLIV_SAMPLE, next: '1798490000.25' }
+  },
+  livlivPicture: async path => {
+    const tone = path.includes('c1a2') || path.includes('maple') ? ['#e9d8f5', '#7c5cbf'] : path.includes('c1a3') || path.includes('k01') ? ['#d5ecfa', '#3d7db5'] : ['#fde2d8', '#c9684b']
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 160"><rect width="120" height="160" fill="${tone[0]}"/><circle cx="60" cy="58" r="24" fill="${tone[1]}" opacity="0.85"/><path d="M26 144c4-32 18-48 34-48s30 16 34 48" fill="${tone[1]}" opacity="0.65"/></svg>`
+    return URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  },
+  livlivDownload: async () => { throw new Error('downloading from LivLiv needs the desktop app') },
+  livlivMarket: async () => {
+    if (!livlivAccount || livlivAccount.ended) throw new Error('livliv-account-ended')
+    return { items: LIVLIV_MARKET_SAMPLE, next: null }
+  },
+  livlivMarketDownload: async () => { throw new Error('downloading from LivLiv needs the desktop app') },
+  livlivSamples: async () => (livlivParam === 'closed' ? [] : LIVLIV_CURATED_SAMPLE),
+  livlivSampleDownload: async () => { throw new Error('downloading from LivLiv needs the desktop app') },
+  livlivOpenMarket: async () => {},
   // The figure itself comes back, in another colour.
   repaintLayer: async (_base, _id, _layer, _drawn, words, figure) => {
     await new Promise(rested => setTimeout(rested, 2000))
@@ -188,8 +249,26 @@ export const devHost: StudioHost = {
   },
   characters: async () => [...characters.values()],
   importCharacter: async path => (await devHost.importMedia(path)).hash,
-  characterBytes: async hash => media.get(hash)!.slice(0),
-  keepCharacter: async character => { characters.set(character.hash, character) },
+  importCharacterBytes: async bytes => {
+    const copy = bytes.slice()
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', copy))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    media.set(hash, copy.buffer)
+    return hash
+  },
+  characterBytes: async hash => {
+    const raw = media.get(hash)
+    if (!raw) throw new Error('media-missing')
+    return raw.slice(0)
+  },
+  keepCharacter: async character => {
+    const existing = characters.get(character.hash)
+    // Match Rust `Characters::keep`: never downgrade existing Market shelf provenance on local re-import.
+    if (existing?.from?.shelf === 'market' && character.from?.shelf !== 'market') {
+      characters.set(character.hash, { ...character, from: existing.from })
+    } else {
+      characters.set(character.hash, character)
+    }
+  },
   removeCharacter: async hash => {
     if ([...films.values()].some(({ film }) => [film, ...film.others ?? []].some(({ figure }) => figure?.package === hash))) throw new Error('livliv-used')
     characters.delete(hash)

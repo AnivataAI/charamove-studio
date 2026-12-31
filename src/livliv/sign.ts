@@ -10,6 +10,10 @@ export type Brand = typeof import('@livliv-dev/player/runtime')['brand']
 
 export const brand = async (): Promise<Brand> => (await import('@livliv-dev/player/runtime')).brand
 
+/** Shared mark identity for native LivLiv and converted figures so multi-cast never double-paints the same full-frame mark. */
+export const signKeyOf = ({ kind, text, center }: About['watermark']): string =>
+  kind === 'livliv' ? (center ? 'livliv:center' : 'livliv:corner') : kind === 'text' ? `text:${text}` : kind
+
 /** Over the whole of `context`'s canvas; `scale`: its pixels to one of the picture's own. A `part` cut out of the frame has the middle's in it already, and would have it over her mouth. */
 export function signOn(brand: Brand, context: Context, { kind, text, center }: About['watermark'], time: number, scale: number, part = false): void {
   if (kind === 'none' || kind === 'other') return

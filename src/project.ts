@@ -1,6 +1,7 @@
 // Project files (project_file.rs): which figures go with a film, and what is left to do once one was taken in.
 
-import type { Copying, Figure, ProjectFigure, ProjectOpened, StudioHost } from './host.ts'
+import type { Copying, Figure, ProjectElsewhere, ProjectFigure, ProjectOpened, StudioHost } from './host.ts'
+import { mergeFrom, sanitizeFrom } from './livliv/about.ts'
 import { bringDraft } from './drafts.ts'
 
 export const PROJECT_FILE = 'charaproj'
@@ -10,14 +11,14 @@ export const isProject = (path: string): boolean => path.toLowerCase().endsWith(
 export interface Given { path: string }
 
 /** A figure as a film names it, wherever in the film that is. */
-interface Named { key: string, package: string, name: string }
+interface Named { key: string, package: string, name: string, from?: unknown }
 
-/** The figures `value` names, not the characters of others'. */
-function* namedFigures(value: unknown): Generator<Named> {
+/** The figures `value` names, not the characters of others'; or the characters of `kind`. */
+function* namedFigures(value: unknown, kind?: 'livliv'): Generator<Named> {
   if (typeof value !== 'object' || value === null) return
   const named = value as Record<string, unknown>
-  if (['key', 'package', 'name'].every(name => typeof named[name] === 'string') && named.kind === undefined) yield named as unknown as Named
-  for (const each of Object.values(value)) yield* namedFigures(each)
+  if (['key', 'package', 'name'].every(name => typeof named[name] === 'string') && named.kind === kind) yield named as unknown as Named
+  for (const each of Object.values(value)) yield* namedFigures(each, kind)
 }
 
 const shownOf = ({ versions, shown }: Figure) => versions[shown ?? versions.length - 1]
@@ -49,6 +50,17 @@ export function withFigures<T>(film: T, came: ProjectOpened['figures']): T {
   return told
 }
 
+/** `film` with where the characters of `elsewhere`, which are not in the project's file, are to be had. */
+export function withElsewhere<T>(film: T, elsewhere: readonly ProjectElsewhere[]): T {
+  const came = new Map(elsewhere.map(({ hash, from }) => [hash, sanitizeFrom(from)]))
+  const told = structuredClone(film)
+  for (const named of namedFigures(told, 'livliv')) {
+    const from = came.get(named.package)
+    if (from) named.from = mergeFrom(sanitizeFrom(named.from), from)
+  }
+  return told
+}
+
 export interface ProjectTaken {
   figures: Figure[]
   film: object | null
@@ -59,12 +71,12 @@ export interface ProjectTaken {
 
 /** Takes in the project in the file at `path`: its figures are there then, with what was unsaved on them. */
 export async function takeProject(host: StudioHost, path: string, how: Copying): Promise<ProjectTaken> {
-  const { figures, film, characters } = await host.openProject(path, how)
+  const { figures, film, characters, elsewhere = [] } = await host.openProject(path, how)
   const draftsLeft = figures.flatMap(({ figure, unsaved }) => {
     const why = unsaved && bringDraft(figure, unsaved.base, unsaved.draft)
     return why ? [{ figure, why }] : []
   })
-  return { figures: figures.map(({ figure }) => figure), film: film === null ? null : withFigures(JSON.parse(film) as object, figures), characters, draftsLeft }
+  return { figures: figures.map(({ figure }) => figure), film: film === null ? null : withElsewhere(withFigures(JSON.parse(film) as object, figures), elsewhere), characters, draftsLeft }
 }
 
 /** The version of the studio that opens what `error` says is newer than this one; '' when it is not told, null when it is not that. */

@@ -63,7 +63,7 @@ The app edits figures that already exist. It does not turn a drawing into a figu
 | --- | --- | --- |
 | A Charamove figure: a `.chara` file, or a folder with `manifest.json` and `atlas.png` | Yes | Yes |
 | A project file of this app (`.charaproj`) | Yes | Yes |
-| A [LivLiv](https://github.com/livliv-dev) character (`.livliv`) | After conversion | Yes |
+| A [LivLiv](https://github.com/livliv-dev) character (`.livliv`) | Movement, outfit and layers; the rest after conversion | Yes |
 | A [Catchlight](https://github.com/hyperlogue/catchlight) character (`.clm`) | No | Yes |
 
 Characters belong to their authors. Check the terms of a character before you publish anything made with it.

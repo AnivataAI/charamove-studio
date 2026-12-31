@@ -2,7 +2,7 @@
 // dragged, made longer and chosen. Only what is in view is on the page: a song has thousands.
 
 import type { MouseEvent, PointerEvent as Press, ReactNode } from 'react'
-import type { Bench, BenchState } from './bench'
+import type { Bench, BenchState, Her } from './bench'
 import type { IconName } from '../Icon'
 import type { Items } from '../menuItems'
 import type { Film, Part, Segment } from './document'
@@ -18,7 +18,8 @@ import { language } from '../copy'
 import { ofFilm } from '../remarks'
 import { RemarkDot, useRemarks } from '../RemarkStage'
 import { callOf, everyone, idOf, isAlong, wholeFilm } from './cast'
-import { kindName, words } from './copy'
+import { kindName, whyNotSaid, words } from './copy'
+import { whyNot } from './figureRun'
 import { endOf, intoAfter, isLaid, madeLonger, PARTS, roundOf, SHORTEST } from './document'
 import { stacksOf } from './stacks'
 import { seenAt, toSee } from './adding'
@@ -79,6 +80,12 @@ const castLines = (film: Film): Line[] => everyone(film).map(who => ({ key: `sho
 
 /** One of her parts. */
 const partLine = (part: Part): Line => ({ key: part, name: words.rows[part], icon: PART_ICONS[part], holds: segment => segment.part === part })
+
+/** Each toggle that is put on or taken off has a line of its own. */
+const toggleLines = (film: Film, member: Her | null): Line[] => {
+  const kinds = [...new Set(film.segments.filter(segment => segment.part === 'toggle').map(({ kind }) => kind))]
+  return kinds.map(kind => ({ key: `toggle ${kind}`, name: kindName(kind, 'toggle', member), icon: 'kind', holds: segment => segment.part === 'toggle' && segment.kind === kind }))
+}
 
 /** What of the picture is seen: an action is all of it. */
 const shotsLine = (): Line => ({ key: 'camera', name: words.rows.camera, icon: 'camera', holds: ({ row }) => row === 'camera' })
@@ -170,20 +177,24 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   const [drag, setDrag] = useState<Drag | null>(null)
   const inside = useRef<HTMLDivElement>(null)
   const [net, setNet] = useState<Net | null>(null)
-  const room = Math.max(100, view.width - GUTTER - 24)
+  /** Room past the end of the film so the last ruler tick label (e.g. `0:10` or fine `0:10.00`) is never clipped on the right. */
+  const TAIL = 48
+  const room = Math.max(100, view.width - GUTTER - TAIL)
   const whole = room / film.seconds
   const scale = Math.max(whole, zoom ?? 0)
 
+  const memberNow = bench.member(who)
   const lines = useMemo<Line[]>(() => {
-    const used = PARTS.filter(part => film.segments.some(segment => segment.part === part))
-    const hers: Line[] = used.length > 0 ? used.map(partLine) : [{ key: 'her', name: words.rows.her, icon: 'moves', holds: ({ row }) => row === 'her' }]
+    const used = PARTS.filter(part => part !== 'toggle' && film.segments.some(segment => segment.part === part))
+    const toggles = toggleLines(film, memberNow)
+    const hers: Line[] = used.length > 0 || toggles.length > 0 ? [...used.map(partLine), ...toggles] : [{ key: 'her', name: words.rows.her, icon: 'moves', holds: ({ row }) => row === 'her' }]
     return [
       ...(film.action ? [] : [shotsLine(), ...castLines(wholeFilm(film))]),
       ...hers,
       { key: 'mouth', name: words.rows.mouth, icon: 'mouth', holds: ({ row }) => row === 'mouth' },
       ...(film.action ? filmLines(film).filter(({ key }) => film.action!.lines && key === 'voice') : [...filmLines(film), ...laidLines(film)]),
     ]
-  }, [film.segments, film.scenes, film.action, film.figure, film.others, language])
+  }, [film.segments, film.scenes, film.action, film.figure, film.others, memberNow, language])
 
   const pulse = useMemo(() => pulseOf(film), [film.segments, film.media, film.seconds])
   const opens = pulse?.bars.map(({ start }) => start) ?? []
@@ -582,7 +593,7 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
   const every = EVERY.find(each => each * scale >= MARKS_APART) ?? EVERY.at(-1)!
   const ticks = []
   for (let at = Math.max(0, Math.floor(from / every)) * every; at <= Math.min(film.seconds, to); at += every) ticks.push(at)
-  const width = GUTTER + film.seconds * scale + 24
+  const width = GUTTER + film.seconds * scale + TAIL
 
   return (
     <section className={locked ? 'timeline locked' : 'timeline'} aria-label={words.timeline}>
@@ -619,14 +630,21 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                   ? <button type="button" className="whose" aria-pressed={line.of.who === who} title={line.name} onPointerDown={event => event.stopPropagation()} onClick={() => onWork(line.of!.who)}><Icon name={line.icon} size={14} /><span>{line.name}</span></button>
                   : <b>{(!line.laid || line.key === line.laid.row) && <><Icon name={line.icon} size={14} />{line.name}</>}</b>}
                 {inLine.length === 0 && empty[line.key] && <span className="empty">{empty[line.key]}</span>}
-                {shown.map(segment => (
+                {shown.map(segment => {
+                  const member = bench.member(segment.who)
+                  const why = whyNot(film, member, segment)
+                  const absent = why === 'no-face' || why === 'no-toggle'
+                  const label = titleOf(film, segment, member)
+                  // A toggle row already names the accessory on the left; show the on/off state inside the bar so narrow segments stay readable.
+                  const barLabel = segment.part === 'toggle' ? words.toggleStates[segment.amount >= 0.5 ? 'on' : 'off'] : label
+                  return (
                   <button
                     key={segment.id}
                     type="button"
-                    className={`segment ${segment.row}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}${segment.kind === 'code' && bench.scenes.known(segment.id)?.trouble ? ' bad' : ''}${drag?.onto && segment.id === drag.id ? ' lifted' : ''}`}
+                    className={`segment ${segment.row}${(segment.source === 'auto' && !segment.locked) || (segment.row === 'show' && isAlong(film, segment)) ? '' : ' own'}${fixed(segment) ? ' fixed' : ''}${segment.kind === 'code' && bench.scenes.known(segment.id)?.trouble ? ' bad' : ''}${absent ? ' absent' : ''}${drag?.onto && segment.id === drag.id ? ' lifted' : ''}`}
                     style={{ left: GUTTER + segment.start * scale, width: Math.max(3, segment.duration * scale - 1), ...stackAt(stacks.get(segment.id)), ...(drag?.onto && segment.id === drag.id ? { translate: `0 ${drag.onto.by}px` } : {}) }}
                     aria-pressed={picked.has(segment.id)}
-                    title={titleOf(film, segment)}
+                    title={absent ? `${label} · ${whyNotSaid(why)}` : label}
                     onPointerDown={event => take(event, segment)}
                     onPointerMove={dragTo}
                     onPointerUp={letGo}
@@ -648,9 +666,10 @@ export function Timeline({ bench, state, film, who, onWork, picked, onPick, onEr
                     {segment.row === 'show' && [segment.fadeIn, segment.fadeOut].map((long, out) => long! > 0 && <i key={out} className={out ? 'goes' : 'comes'} aria-hidden style={{ width: Math.min(long!, segment.duration) * scale }} />)}
                     {segment.kind === 'video' && <Rounds long={film.media[segment.media!]?.seconds} segment={segment} scale={scale} from={from} to={to} />}
                     {segment.row === 'sound' && <Wave sound={bench.sounds.get(segment.media!)} segment={segment} scale={scale} from={from} to={to} />}
-                    {segment.row === 'show' ? segment.duration * scale > 18 && <Shown segment={segment} wide={segment.duration * scale} /> : segment.duration * scale > 18 && <em>{segment.row === 'camera' ? <ShotIcon kind={segment.kind} size={13} /> : segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{((!segment.part && segment.row !== 'camera') || segment.duration * scale > roomOf(titleOf(film, segment))) && <span>{titleOf(film, segment)}</span>}</em>}
+                    {segment.row === 'show' ? segment.duration * scale > 18 && <Shown segment={segment} wide={segment.duration * scale} /> : segment.duration * scale > 18 && <em>{segment.row === 'camera' ? <ShotIcon kind={segment.kind} size={13} /> : segment.part && <MoveIcon part={segment.part} kind={segment.kind} size={13} />}{((!segment.part && segment.row !== 'camera') || segment.duration * scale > roomOf(barLabel)) && <span>{barLabel}</span>}</em>}
                   </button>
-                ))}
+                  )
+                })}
               </div>
             )
           })}
@@ -732,7 +751,7 @@ function shotOf(film: Film, shot: Segment): string {
   return others && shot.kind !== 'whole' ? `${shotName(shot)} · ${callOf(wholeFilm(film), shot.who)}` : shotName(shot)
 }
 
-function titleOf(film: Film, segment: Segment): string {
+function titleOf(film: Film, segment: Segment, member?: Her | null): string {
   if (segment.name !== undefined) return segment.text ? `${segment.name} ${segment.text}` : segment.name
   if (segment.media !== undefined) return film.media[segment.media]?.name ?? ''
   if (segment.recording !== undefined) return film.recordings?.[segment.recording]?.name ?? ''
@@ -743,9 +762,9 @@ function titleOf(film: Film, segment: Segment): string {
     const [enter, leave] = [passageOf(segment, false), passageOf(segment, true)]
     return [words.rows.show, ...(enter === 'cut' ? [] : [`${words.enter} ${words.passages[enter]}`]), ...(leave === 'cut' ? [] : [`${words.leave} ${words.passages[leave === 'fade' ? 'fadeOut' : leave]}`])].join(' · ')
   }
-  if (segment.part === 'light' && segment.kind !== 'wind') return copy.lights[segment.kind as keyof typeof copy.lights] ?? segment.kind
   if (segment.kind === 'curves') return Object.keys(segment.values ?? {}).map(name => words.controls[name] ?? name).join(' · ') || words.rows.motion
-  const name = kindName(segment.kind, segment.part)
+  const name = kindName(segment.kind, segment.part, member)
+  if (segment.part === 'toggle') return `${name} · ${words.toggleStates[segment.amount >= 0.5 ? 'on' : 'off']}`
   return segment.part === 'gesture' ? words.withSide(name, segment.side ?? 'both') : name
 }
 

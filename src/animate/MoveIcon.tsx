@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { Drawing, Icon } from '../Icon'
+import { ownId } from '../livliv/toggles'
 
 const ARROW = 'M12 20V4M5.5 10.5L12 4l6.5 6.5'
 const BOTH = 'M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5'
@@ -124,8 +125,14 @@ const DRAWN: Record<string, ReactNode> = {
 export function MoveIcon({ part, kind, size = 18 }: { part: string | undefined, kind: string, size?: number }) {
   if (kind === 'wind') return <Icon name="wind" size={size} />
   if (kind === 'recorded') return <Icon name="performance" size={size} />
+  if (part === 'toggle') return <Icon name="kind" size={size} />
   // A light is told by its colour.
   if (part === 'light') return <i className={`light-dot ${kind}`} style={{ width: size - 4, height: size - 4 }} aria-hidden />
+  const own = ownId(kind)
+  if (own !== null) {
+    const known = DRAWN[own]
+    return known ? <Drawing size={size}>{known}</Drawing> : <Icon name="face" size={size} />
+  }
   const drawn = DRAWN[part === 'gaze' && (kind === 'up' || kind === 'down') ? `gaze-${kind}` : kind]
   return drawn ? <Drawing size={size}>{drawn}</Drawing> : null
 }

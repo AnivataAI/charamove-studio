@@ -10,6 +10,7 @@ import { clipsFor, facesOf, followed, isWhole, steadied, USUAL } from '../faces.
 import { drawingsOf, looksOf } from '../looks.ts'
 import { aboutOf } from './about.ts'
 import { convert, DRAWN_FACES } from './convert.ts'
+import { exportToLivLiv } from './exportLivLiv.ts'
 import { alikeIn, faceName, forbidsChanges, madeOf, mayGoOn, sourceOf } from './made.ts'
 import { refuseLarge } from './making.ts'
 import { modelOf } from './model.ts'
@@ -150,6 +151,26 @@ test('faces drawn whole are kept, over a mouth of its own, and asked for by what
   assert.deepEqual([faces.angry, faces.sad, faces.shy.lovestruck], [{ anger: 1, lipCurve: -1 }, { speechless: 1, lipCurve: -1 }, 1])
   assert.deepEqual([isWhole(faces, 'anger'), isWhole(facesOf(made().playback), 'anger')], [true, false])
   assert.ok(!looksOf(playback).includes('speechless'), 'it has no such face: the drawing is its sad one')
+})
+
+test('written back as a LivLiv character it has its faces again, each only while it is asked for', async () => {
+  const { playback, atlas } = made(withFaces({ meta: { license: { id: 'CC-BY-4.0' }, watermark: { kind: 'none' } } }))
+  const square = (name: string, role: string, fade: string, side: string | null, [x, y, w, h]: number[]) => ({ ...(playback.layers as object[])[0], name, role, fade, side, group: 'head', x, y, w, h })
+  // The smile it had drawn is kept as a laugh: two shut eyes and an open mouth.
+  const laughing = [square('eye-squeeze-L', 'eye-squeeze', 'eyeSqueeze', 'L', [150, 145, 40, 12]), square('eye-squeeze-R', 'eye-squeeze', 'eyeSqueeze', 'R', [210, 145, 40, 12]), square('mouth-maniac', 'mouth-maniac', 'mouthManiac', null, [180, 195, 40, 20])]
+  const { model: back, report } = await exportToLivLiv({ ...playback, layers: [...playback.layers as object[], ...laughing] }, atlas, 'Liv')
+  const layers = back.layers as { id: string, role?: string, expression?: string, brows?: string, talk?: string }[]
+  assert.deepEqual(layers.filter(({ role }) => role === 'expr').map(({ expression }) => expression).sort(), ['angry', 'sad', 'shy', 'smile'])
+  assert.ok(layers.filter(({ expression }) => expression && expression !== 'smile').every(({ brows }) => brows === 'redrawn'))
+  assert.ok(layers.find(({ expression }) => expression === 'smile')!.talk, 'she can talk while she smiles')
+  assert.ok(!layers.some(({ id, role }) => role === undefined && /angry|sad|shy|squeeze|maniac/.test(id)), 'nothing of a face is there all the time')
+  assert.deepEqual((back.expressions as { id: string }[]).map(({ id }) => id), ['smile', 'shy', 'angry', 'sad'])
+  assert.equal(report.lost.faces, 0)
+  // Of a figure that was not made of a LivLiv character the same drawings are other faces.
+  const { madeFrom: _, ...own } = playback
+  const other = await exportToLivLiv({ ...own, layers: [...playback.layers as object[], ...laughing] }, atlas, 'Own')
+  assert.ok(!(other.model.layers as { role?: string }[]).some(({ role }) => role === 'expr'))
+  assert.ok(other.report.lost.faces >= 6)
 })
 
 test('odd characters keep what they have of those faces', () => {
@@ -316,6 +337,9 @@ test('nothing that is said of a character is lost by how it is written', () => {
   assert.deepEqual(of({ watermark: { kind: 'seal', text: 'S', center: false } }).from.watermark, { kind: 'seal', text: 'S', center: false })
   assert.equal(of({ watermark: { kind: 'seal' } }).read.about.watermark.kind, 'other')
   assert.deepEqual(of({ watermark: { kind: 'text', text: 'x'.repeat(100) } }).from.watermark, { kind: 'text', text: 'x'.repeat(100) })
+  // The words of the mark may stand where they did before there was `meta`.
+  const older = sourceOf({ name: 'a', meta: { watermark: { kind: 'text' } } } as never, aboutOf({ name: 'a', watermark: 'Studio', meta: { watermark: { kind: 'text' } } } as never))
+  assert.deepEqual(madeOf({ madeFrom: older })!.about.watermark, { kind: 'text', text: 'Studio', center: true })
   for (const text of [`${'\n'.repeat(4000)}No use.`, `ok${' '.repeat(4000)}No use.`]) assert.match(of({ license: { text } }).read.about.license!.text!, /No use\.$/)
   assert.deepEqual(of({ license: { id: 'A', text: 'A' } }).read.terms, null)
   const plain = of({ license: { url: 'http://creativecommons.org/licenses/by-nd/4.0/' } }).read.about.license
@@ -323,4 +347,77 @@ test('nothing that is said of a character is lost by how it is written', () => {
   assert.ok(forbidsChanges(of({ license: { id: 'CC BY-ND 4.0' } }).about))
   const other = madeOf({ madeFrom: { format: 'livliv\u0000', watermark: { kind: 'text' } } })!
   assert.deepEqual([other.format, other.about.name, other.about.watermark.kind], ['', '', 'other'])
+})
+
+test('ornament rig.chains and skirt layers bridge into valid Charamove partProfile physics and reduce lost.chains honestly', () => {
+  const longPts = Array.from({ length: 24 }, (_, i) => [200, 260 + i * 5] as [number, number])
+  const of = model({
+    rig: {
+      chains: [
+        { id: 'lock', attach: 'head', points: [[150, 80], [150, 140]], k: [40, 20], damp: 2, drive: 1, hang: 0.8, wind: 0.5 },
+        { id: 'cord', attach: 'body', points: [[190, 260], [190, 320]], k: [40, 20], damp: 2, drive: 1, hang: 0.8, wind: 0.5 },
+        { id: 'charm', attach: 'body', points: longPts, k: [60, 35], damp: 2.5, drive: 1.5, hang: 0.9, wind: 0.3 },
+        { id: 'ribbon_bow', attach: 'head', points: [[160, 90], [155, 130], [150, 170]], k: [50, 30], damp: 2, drive: 1.2, hang: 0.7, wind: 0.4 },
+      ],
+      parts: [{}],
+    },
+    layers: [
+      ...model().layers,
+      layer('charm', [185, 255, 30, 130], { group: 'body', bones: ['charm'] }),
+      layer('bow_L', [145, 85, 30, 90], { group: 'hair_back', bones: ['ribbon_bow'] }),
+      layer('clips', [150, 75, 24, 24], { group: 'hair_front', bones: ['lock'] }),
+      layer('skirt_main', [100, 420, 200, 160], { group: 'body', role: 'skirt' }),
+    ],
+  })
+  const { playback, lost, bridged } = convert(modelOf({ model: of, about: aboutOf(of) }), pictureOf, measure)
+  assert.ok(isAnime25DPlayback(playback), 'converted figure with bridged chains and skirt must validate')
+  // `charm` (body/objects) and `ribbon_bow` (standalone headwear) bridged; `clips` shares rigid hair chain `lock`
+  // so it must NOT detach; `cord` (merged body/topwear) remains unbridged.
+  assert.equal(bridged.chains, 1, 'non-hair ornament chain on separate objects layer counts as bridged')
+  assert.equal(bridged.skirt, true)
+  assert.equal(lost.chains, 1, 'only unbridged ornament chain (cord on body) stays in lost.chains')
+  const parts = (playback.partProfile as { parts: { layer: string, motion: string, bone: string, chains?: { joints: [number, number][] }[] }[] }).parts
+  const charmPart = parts.find(p => p.layer === 'objects-charm')!
+  assert.ok(charmPart && charmPart.chains?.length === 1)
+  assert.equal(charmPart.chains[0].joints.length, 16, 'chains >16 points resample down to 16')
+  assert.deepEqual(charmPart.chains[0].joints[0], longPts[0])
+  assert.deepEqual(charmPart.chains[0].joints[15], longPts[23])
+  assert.ok(parts.some(p => p.layer === 'headwear-bow_L' && p.bone === 'head' && p.chains?.length === 1))
+  assert.ok(!parts.some(p => p.layer === 'headwear-clips'), 'hairpins sharing rigid hair chains must not detach')
+  assert.ok(parts.some(p => p.layer === 'bottomwear' && p.motion === 'sway' && p.bone === 'hips'))
+})
+
+test('chosenToggles lets pre-conversion outfit selection include non-default toggle layers and exclude deselected ones', () => {
+  const baseIds = modelOf({ model: model(), about: aboutOf(model()) }).layers.map(({ id }) => id)
+  assert.ok(!baseIds.includes('coat') && !baseIds.includes('veil'))
+  const chosenIds = modelOf({ model: model(), about: aboutOf(model()) }, { coat: true, veil: true }).layers.map(({ id }) => id)
+  assert.ok(chosenIds.includes('coat') && chosenIds.includes('veil'))
+  const { playback } = convert(modelOf({ model: model(), about: aboutOf(model()) }, { coat: true }), pictureOf, measure)
+  assert.ok(isAnime25DPlayback(playback))
+  assert.ok((playback.layers as { name: string }[]).some(l => l.name === 'objects-coat'))
+})
+
+test('full-body LivLiv -> Charamove conversion preserves source joint confidence scores', () => {
+  const full = model({
+    anchors: {
+      ...model().anchors,
+      body: {
+        ground_y: 590,
+        neck: [200, 240, 0.95],
+        shoulder_l: [240, 260, 0.88],
+        shoulder_r: [160, 260, 0.84],
+        hip_l: [225, 400, 0.31],
+        hip_r: [175, 400, 0.77],
+        ankle_l: [220, 570, 0.64],
+        ankle_r: [180, 570, 0.52],
+      },
+    },
+  })
+  const { playback } = convert(modelOf({ model: full, about: aboutOf(full) }), pictureOf, measure)
+  assert.ok(isAnime25DPlayback(playback))
+  const joints = (playback.anchors as { skeleton?: { joints?: Record<string, { score: number }> } }).skeleton?.joints
+  assert.equal(joints?.hipR?.score, 0.31)
+  assert.equal(joints?.hipL?.score, 0.77)
+  assert.equal(joints?.ankleR?.score, 0.64)
+  assert.equal(joints?.ankleL?.score, 0.52)
 })

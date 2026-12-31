@@ -4,7 +4,7 @@
 import type { CharacterRequest, CharacterResult, JobAccess } from './generation/types'
 import type { EditRecord, Motion, Redrawn } from './edits'
 import type { Part, Size } from './fitting'
-import type { Character } from './livliv/about'
+import type { Character, CharacterFrom } from './livliv/about'
 import { getVersion } from '@tauri-apps/api/app'
 import type { Looked } from './updates'
 import { Channel, invoke } from '@tauri-apps/api/core'
@@ -12,6 +12,9 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { inHeader } from './inHeader.ts'
 import { windows } from './system.ts'
+
+/** What went wrong, by its code: the shell throws the bare word. */
+export const codeOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export interface Figure {
   key: string
@@ -96,6 +99,48 @@ export interface AccountKnown {
 /** A handoff preview only. The transfer identifier, sign-in token and staging path stay in the shell. */
 export interface AccountSelection { job_id: string, expires_at: number }
 export interface AccountInbox { pending: AccountSelection | null, session_hint?: string }
+/** The LivLiv account signed in to. `email` and `name` are empty until read; `ended`: it has to be signed in to again. */
+export interface LivLivAccountKnown { email: string, name: string, ended: boolean }
+/** One of the user's own LivLiv characters on livliv.ai. */
+export interface LivLivRemoteCharacter {
+  id: string
+  name: string
+  picture: string | null
+  package: string | null
+  rev: string
+}
+/** One of the user's LivLiv Market characters. */
+export interface LivLivMarketCharacter {
+  id: string
+  name: Record<string, string>
+  picture: string | null
+  rev: string
+  state: 'ok' | 'plus_expired' | 'removed' | 'refunded'
+}
+/** One public curated LivLiv sample character. */
+export interface LivLivSampleCharacter {
+  id: string
+  name: string
+  picture: string | null
+  package: string
+  rev: string
+}
+/** One page of a LivLiv shelf; `next` is given back for the one after it. */
+export interface LivLivPage<T> {
+  items: T[]
+  next: string | null
+}
+/** Result of downloading a `.livliv` package from LivLiv into the local shelf. */
+export interface LivLivDownloadResult {
+  hash: string
+  rev?: string
+}
+/** A Market character referenced by a `.charaproj` whose file was intentionally omitted from the zip. */
+export interface ProjectElsewhere {
+  hash: string
+  name: string
+  from: CharacterFrom
+}
 /** The image service in use, and which of its models draws. `address`: of a `compatible` one, any that answers as OpenAI does. */
 export interface ImageChosen { service: 'google' | 'openai' | 'openrouter' | 'compatible', model: string, address?: string }
 
@@ -181,6 +226,8 @@ export interface ProjectOpened {
   film: string | null
   /** The characters of others' that came with it: they are there once `keepCharacter` says what they are. */
   characters: string[]
+  /** Characters omitted from the project zip (e.g. LivLiv Market) that must be fetched from LivLiv. */
+  elsewhere?: ProjectElsewhere[]
 }
 
 export interface StudioHost {
@@ -235,6 +282,8 @@ export interface StudioHost {
   exportEngineBundle(id: string, dir: string, name: string, zip: boolean, framesSession?: string): Promise<string>
   /** Writes a PNG named after the figure in `dir`; gives where. */
   exportPicture(dir: string, name: string, png: Uint8Array): Promise<string>
+  /** Writes a `.livliv` v4 package named after the figure in `dir`; gives where. */
+  exportLivLiv(dir: string, name: string, zip: Uint8Array): Promise<string>
   /** Makes the package a layer is drawn over on: `record` applied, kept until the next is made. */
   layGround(key: string, record: EditRecord): Promise<string>
   /** Makes the package a figure is changed on while something is split off her: `record`, those steps alone, applied; kept until the next is made. */
@@ -269,6 +318,34 @@ export interface StudioHost {
   accountPage(page: 'connect' | 'account'): Promise<void>
   accountHandoff(): Promise<AccountInbox>
   accountReceive(selection: AccountSelection, how: Copying): Promise<Figure>
+  /** The LivLiv account signed in to, as last read, asking livliv.ai nothing; null when no one is. */
+  livlivAccount(): Promise<LivLivAccountKnown | null>
+  /** Begins signing in to LivLiv: the code shown to the user, and the seconds until `livlivAccountAsk`. */
+  livlivAccountBegin(): Promise<{ code: string, wait: number }>
+  /** Whether they have allowed it; if not, to be asked again after `wait` seconds. */
+  livlivAccountAsk(): Promise<{ state: 'waiting', wait: number } | { state: 'in', known: LivLivAccountKnown }>
+  livlivAccountStop(): Promise<void>
+  livlivAccountLook(): Promise<LivLivAccountKnown | null>
+  /** Signs out of LivLiv; false when livliv.ai could not be told. Local characters stay untouched. */
+  livlivAccountLeave(): Promise<boolean>
+  /** Opens the validated LivLiv confirmation URL in the system browser. */
+  livlivAccountOpen(): Promise<void>
+  /** Lists one page of the signed-in user's own LivLiv characters, newest first. */
+  livlivCharacters(before?: string | null, limit?: number): Promise<LivLivPage<LivLivRemoteCharacter>>
+  /** Fetches a character avatar via Rust (Bearer for `/models/...`, unauthenticated for public paths); caller revokes URL. */
+  livlivPicture(path: string): Promise<string>
+  /** Downloads a `.livliv` package from `<package>` into the local character shelf; gives its SHA-256 and `X-LivLiv-Rev`. */
+  livlivDownload(pkg: string): Promise<LivLivDownloadResult>
+  /** Lists one page of the signed-in user's LivLiv Market characters. */
+  livlivMarket(before?: string | null, limit?: number): Promise<LivLivPage<LivLivMarketCharacter>>
+  /** Downloads an owned Market character's `.livliv` package (optionally at `rev`) into the local shelf. */
+  livlivMarketDownload(listing: string, rev?: string | null): Promise<LivLivDownloadResult>
+  /** Lists public curated LivLiv sample characters (no login required). */
+  livlivSamples(): Promise<LivLivSampleCharacter[]>
+  /** Downloads a public curated sample `.livliv` package into the local shelf. */
+  livlivSampleDownload(pkg: string): Promise<LivLivDownloadResult>
+  /** Opens a LivLiv Market listing page in the user's browser. */
+  livlivOpenMarket(slug: string): Promise<void>
   /** Has it draw that layer anew by `words`, from `drawn` when that was made from it, and takes that in as `putLayer` does. `figure`: a PNG of all of her on the canvas. */
   repaintLayer(base: string, id: string, layer: string, drawn: Redrawn | null, words: string, figure: Uint8Array): Promise<LayerPut>
   /** Takes in a picture for a new piece; `left`, `top`: where its drawn part sat in the file. */
@@ -286,6 +363,8 @@ export interface StudioHost {
   characters(): Promise<Character[]>
   /** Copies the character's file at `path` in, by its content; gives its SHA-256. It is one of `characters` once `keepCharacter` says what it is. */
   importCharacter(path: string): Promise<string>
+  /** Stores raw `.livliv` bytes generated/saved by the page into the local character shelf; gives its SHA-256. */
+  importCharacterBytes(bytes: Uint8Array): Promise<string>
   characterBytes(hash: string): Promise<ArrayBuffer>
   keepCharacter(character: Character): Promise<void>
   /** Refused while a film kept here has it, or had. */
@@ -397,6 +476,9 @@ export const desktopHost: StudioHost = {
   exportPicture: (dir, name, png) => invoke('export_picture', png, {
     headers: { 'x-picture': inHeader([dir, name]) },
   }),
+  exportLivLiv: (dir, name, zip) => invoke('export_livliv', zip, {
+    headers: { 'x-livliv': inHeader([dir, name]) },
+  }),
   layGround: (key, record) => invoke('lay_ground', { key, record }),
   layCut: (key, record) => invoke('lay_cut', { key, record }),
   takeLayer: (id, layer, drawn, dir, name) => invoke('take_layer', { id, layer, drawn, dir, name }),
@@ -420,6 +502,24 @@ export const desktopHost: StudioHost = {
   accountPage: page => invoke('account_page', { page }),
   accountHandoff: () => invoke('account_handoff'),
   accountReceive: (selection, how) => copying<Figure>('account_receive', { selection }, how),
+  livlivAccount: () => invoke('livliv_account'),
+  livlivAccountBegin: () => invoke('livliv_account_begin'),
+  livlivAccountAsk: () => invoke('livliv_account_ask'),
+  livlivAccountStop: () => invoke('livliv_account_stop'),
+  livlivAccountLook: () => invoke('livliv_account_look'),
+  livlivAccountLeave: () => invoke('livliv_account_leave'),
+  livlivAccountOpen: () => invoke('livliv_account_open'),
+  livlivCharacters: (before, limit) => invoke('livliv_characters', { before: before ?? null, limit: limit ?? null }),
+  livlivPicture: async path => {
+    const bytes = await invoke<ArrayBuffer>('livliv_picture', { path })
+    return URL.createObjectURL(new Blob([bytes]))
+  },
+  livlivDownload: pkg => invoke('livliv_download', { package: pkg }),
+  livlivMarket: (before, limit) => invoke('livliv_market', { before: before ?? null, limit: limit ?? null }),
+  livlivMarketDownload: (listing, rev) => invoke('livliv_market_download', { listing, rev: rev ?? null }),
+  livlivSamples: () => invoke('livliv_samples'),
+  livlivSampleDownload: pkg => invoke('livliv_sample_download', { package: pkg }),
+  livlivOpenMarket: slug => invoke('livliv_open_market', { slug }),
   repaintLayer: (base, id, layer, drawn, words, figure) => invoke('repaint_layer', figure, {
     headers: { 'x-layer': inHeader({ base, id, layer, drawn, words }) },
   }),
@@ -443,6 +543,7 @@ export const desktopHost: StudioHost = {
   },
   characters: () => invoke('characters'),
   importCharacter: path => invoke('import_character', { path }),
+  importCharacterBytes: bytes => invoke('import_character_bytes', bytes),
   characterBytes: hash => invoke('character_bytes', { hash }),
   keepCharacter: character => invoke('keep_character', { character }),
   removeCharacter: hash => invoke('remove_character', { hash }),

@@ -7,6 +7,9 @@ import type { Command } from '../keys'
 import type { Items } from '../menuItems'
 import type { Message } from '../saying'
 import type { Dropped, Figure, StudioHost } from '../host'
+import type { LivLivAccount } from '../livlivAccount'
+import type { LivLivShelf } from '../livlivShelf'
+import { useLivLiv } from '../livliv/useLivLiv'
 import type { Given } from '../project'
 import { PROJECT_FILE } from '../project'
 import type { FigureDesk } from '../figureDesk'
@@ -87,11 +90,16 @@ function leaveField(pressed: Element) {
 
 const isStopped = (error: unknown) => error instanceof Error && error.message === 'stopped'
 
-export function AnimationWorkspace({ host, desk, figureDesk, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow, onFigures, handed, onFigureProject }: {
+export function AnimationWorkspace({ host, desk, figureDesk, livlivAccount, livlivShelf, onConnectLivLiv, onLivLiv, known, shown, covered, switcher, agents, onConnect, onSettings, onReady, onShow, onFigures, handed, onFigureProject }: {
   host: StudioHost
   desk: AgentDesk
   /** Where an AI finds the figure that is open in the other workspace. */
   figureDesk: FigureDesk
+  livlivAccount: LivLivAccount
+  livlivShelf: LivLivShelf
+  onConnectLivLiv: () => void
+  /** There is a character of LivLiv's on this computer. */
+  onLivLiv: (here: true) => void
   known: Known
   shown: boolean
   /** Something lies over the window. */
@@ -161,6 +169,8 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
   const { store } = all
   const own = bench.member(who)
   const state = useMemo(() => ({ ...all, her: own }), [all, own])
+  const livlivHere = all.characters.some(({ kind }) => kind === undefined)
+  useEffect(() => { if (livlivHere) onLivLiv(true) }, [livlivHere, onLivLiv])
   /** With when each of them is seen, those too who are seen all along. */
   const line = film && lined(film)
 
@@ -171,18 +181,21 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     window.addEventListener('pagehide', leave)
     return () => window.removeEventListener('pagehide', leave)
   }, [bench, fail, say])
-  useEffect(() => { if (!shown) bench.pause() }, [bench, shown])
+  useEffect(() => {
+    if (!shown) bench.pause()
+    else void bench.listCharacters().catch(() => {})
+  }, [bench, shown])
   // An AI works on the same bench, whichever workspace is looked at.
   const latest = useRef({ known, onShow })
   latest.current = { known, onShow }
   useEffect(() => {
-    const agent = new Agent(host, bench, () => latest.current.onShow(), figureDesk)
+    const agent = new Agent(host, bench, () => latest.current.onShow(), figureDesk, undefined, { account: livlivAccount, shelf: livlivShelf })
     const stop = desk.serve(call => agent.answer(call), () => agent.stop())
     return () => {
       stop()
       agent.dispose()
     }
-  }, [host, bench, desk, figureDesk])
+  }, [host, bench, desk, figureDesk, livlivAccount, livlivShelf])
   useEffect(() => {
     bench.gone = figureDesk.gone
     bench.onFiguresCame = figures => figureDesk.came(figures)
@@ -426,6 +439,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
     else say(words.joinedUnseen)
   }
   const openCharacter = (path: string, add = false) => putReady(async () => bench.readyCharacter(await bench.takeCharacter(path)), add)
+  const livliv = useLivLiv({ host, bench, account: livlivAccount, shelf: livlivShelf, filmId: film?.id, onConnect: onConnectLivLiv, onReady: putReady, onError: fail })
   /** Others' characters are for films, not for actions. */
   const characters: Characters | null = wanted || film?.action || (!film && kind !== 'film') ? null : {
     all: state.characters,
@@ -437,6 +451,7 @@ export function AnimationWorkspace({ host, desk, figureDesk, known, shown, cover
         .then(path => (typeof path === 'string' ? openCharacter(path, add) : undefined)).catch(fail)
     },
     onRemove: ({ hash }) => { bench.removeCharacter(hash).catch(fail) },
+    livliv,
   }
   const setFigure = async (figure: Figure) => {
     if (took.current) return

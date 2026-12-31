@@ -1,11 +1,11 @@
 // A LivLiv character made into a figure of ours: its pictures cut and named as the player wants them, what the player
 // needs to know worked out, its turned head taken from LivLiv's own player, and what is lost on the way told.
 
-import type { Box, LivlivLayer, LivlivModel } from './model.ts'
+import type { Box, LivlivChain, LivlivLayer, LivlivModel, Point } from './model.ts'
 import type { Lost } from './made.ts'
 import type { Placed, Picture } from './picture.ts'
 import type { Family, Measure } from './turns.ts'
-import { blank, blushOf, browOf, carriedUnder, cutTo, drawnBox, drawnOver, faded, grown, joined, offSkin, pieceIn, scrapsOf, spread, trimmed, whiteOf } from './picture.ts'
+import { blank, blushOf, browOf, carriedUnder, cutTo, drawnBox, drawnOver, faded, grown, joined, offSkin, pieceIn, scrapsOf, softly, spread, trimmed, whiteOf } from './picture.ts'
 import { POSES, turnKeysOf } from './turns.ts'
 
 export type Side = 'L' | 'R'
@@ -22,10 +22,18 @@ interface Made {
   of: string
 }
 
+export interface Bridged {
+  /** Number of non-hair ornament chains bridged into `partProfile.parts[].chains`. */
+  chains: number
+  /** Whether a LivLiv `role: 'skirt'` layer was bridged into a swaying `bottomwear` part. */
+  skirt: boolean
+}
+
 export interface Converted {
   playback: Record<string, unknown>
   atlas: Picture
   lost: Lost
+  bridged: Bridged
 }
 
 const DEPTH: Record<string, number> = {
@@ -78,6 +86,108 @@ function hasWhite({ data }: Placed): boolean {
     if (Math.min(data[at], data[at + 1], data[at + 2]) > 205 && data[at + 2] >= data[at] - 6) pale += 1
   }
   return pale > all * 0.12
+}
+
+/** Roles eligible for Charamove `partProfile` chain physics (§5.10.2: rigid attachments & split bottomwear). */
+const CHAIN_ROLES = new Set(['headwear', 'eyewear', 'earwear', 'neckwear', 'objects', 'bottomwear'])
+
+/** Resamples a polyline to at most `max` points (2..16 for Charamove `partProfile` chains), keeping root and tip exact. */
+function resampleJoints(points: readonly Point[], max = 16): [number, number][] {
+  if (points.length <= max) return points.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])
+  const out: [number, number][] = []
+  for (let i = 0; i < max; i += 1) {
+    const t = (i / (max - 1)) * (points.length - 1)
+    const lo = Math.floor(t)
+    const hi = Math.min(points.length - 1, lo + 1)
+    const f = t - lo
+    const x = points[lo][0] * (1 - f) + points[hi][0] * f
+    const y = points[lo][1] * (1 - f) + points[hi][1] * f
+    out.push([Math.round(x * 100) / 100, Math.round(y * 100) / 100])
+  }
+  return out
+}
+
+const clamp = (value: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, value))
+
+/** Builds Charamove `partProfile` parts for ornament chains and skirts that map cleanly onto separate layers. */
+function buildPartProfile(model: LivlivModel, made: readonly Made[], shown: readonly LivlivLayer[]): {
+  partProfile: Record<string, unknown> | undefined
+  bridgedOrnamentChains: Set<string>
+  bridgedSkirt: boolean
+} {
+  const layerById = new Map(shown.map(l => [l.id, l]))
+  const chainById = new Map<string, LivlivChain>(model.rigChains.map(c => [c.id, c]))
+  const ornamentSet = new Set(model.ornamentChainIds)
+  const parts: Record<string, unknown>[] = []
+  const bridgedOrnamentChains = new Set<string>()
+  const handledLayers = new Set<string>()
+  let bridgedSkirt = false
+
+  // Never bridge chains shared with rigid hair layers (`back-hair` / `front-hair`): since converted LivLiv hair
+  // stays rigid with the head (`strands: []`), swinging hairpins/bows on hair chains would detach them from the hair.
+  const rigidHairChains = new Set(
+    made
+      .filter(m => m.role === 'back-hair' || m.role === 'front-hair')
+      .flatMap(m => layerById.get(m.of)?.bones ?? []),
+  )
+
+  for (const one of made) {
+    if (parts.length >= 64) break
+    if (one.fade || one.hair || !CHAIN_ROLES.has(one.role)) continue
+    // Never bind chains to the merged neck/collar cut out of `body` (holds skin).
+    if (one.role === 'neckwear' && one.of === 'body') continue
+    const src = layerById.get(one.of)
+    const boneIds = (src?.bones ?? []).filter(id => !rigidHairChains.has(id))
+    const matched = boneIds.map(id => chainById.get(id)).filter((c): c is LivlivChain => c !== undefined).slice(0, 8)
+    if (matched.length === 0) continue
+    const lead = matched[0]
+    const stiffness = Math.round(clamp(lead.k[0] / 200, 0.05, 0.95) * 100) / 100
+    const weight = Math.round(clamp(0.2 + lead.hang * 0.65, 0.1, 0.95) * 100) / 100
+    const motion = lead.hang >= 0.5 ? 'dangle' : 'sway'
+    const bone = one.role === 'bottomwear' ? 'hips' : (lead.attach === 'head' || one.group === 'head') ? 'head' : 'chest'
+    const anchor = resampleJoints(lead.points, 16)[0]
+    parts.push({
+      name: one.name.slice(0, 512),
+      layer: one.name,
+      separate: true,
+      box: [one.picture.x, one.picture.y, one.picture.x + one.picture.width, one.picture.y + one.picture.height],
+      anchor,
+      bone,
+      motion,
+      material: one.role === 'bottomwear' ? 'cloth' : 'ribbon',
+      stiffness,
+      weight,
+      chains: matched.map(c => ({ joints: resampleJoints(c.points, 16) })),
+    })
+    handledLayers.add(one.name)
+    for (const c of matched) if (ornamentSet.has(c.id)) bridgedOrnamentChains.add(c.id)
+    if (one.role === 'bottomwear') bridgedSkirt = true
+  }
+
+  // Standalone `role: 'skirt'` without explicit `rig.chains` still gets Charamove skirt sway via `partProfile`.
+  for (const one of made) {
+    if (parts.length >= 64) break
+    if (one.role !== 'bottomwear' || handledLayers.has(one.name)) continue
+    parts.push({
+      name: one.name.slice(0, 512),
+      layer: one.name,
+      separate: true,
+      box: [one.picture.x, one.picture.y, one.picture.x + one.picture.width, one.picture.y + one.picture.height],
+      anchor: [one.picture.x + one.picture.width / 2, one.picture.y],
+      bone: 'hips',
+      motion: 'sway',
+      material: 'cloth',
+      stiffness: 0.35,
+      weight: 0.5,
+    })
+    bridgedSkirt = true
+  }
+
+  return {
+    partProfile: parts.length > 0 ? { version: 1, source: 'ai-vision', parts } : undefined,
+    bridgedOrnamentChains,
+    bridgedSkirt,
+  }
 }
 
 /** `pictureOf`: a layer's picture at a path of its own, as large as the layer. */
@@ -332,11 +442,6 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     const box = boxOf(skin)
     const edge = (box[2] - box[0]) * 0.05
     const around = (boxes: Box[]): Box => [Math.min(...boxes.map(one => one[0])) - edge * 2, Math.min(...boxes.map(one => one[1])) - edge * 2, Math.max(...boxes.map(one => one[2])) + edge * 2, Math.max(...boxes.map(one => one[3])) + edge * 2]
-    /** `picture` within `box`, softly at its sides. */
-    const within = (picture: Placed, box: Box): Placed => {
-      const cut = cutTo(picture, box)
-      return faded(cut, (x, y) => Math.min(1, (x + cut.x - box[0]) / edge, (box[2] - x - cut.x) / edge, (y + cut.y - box[1]) / edge, (box[3] - y - cut.y) / edge))
-    }
     const under = (['L', 'R'] as const).flatMap((side) => {
       const own = made.filter(one => one.side === side && /^(?:eyewhite|irides|eyelash)$/.test(one.role))
       const eye = [...openEyes].find(([one]) => one.role === `eye_${side}`)
@@ -347,7 +452,7 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
         const [column, row] = [px + picture.x - x, py + picture.y - y]
         return column < 0 || row < 0 || column >= w || row * w + column >= white.length ? 0 : white[row * w + column]
       })), cutTo(skin, zone))
-      return [within(eyes, zone)]
+      return [softly(eyes, zone, edge)]
     })
     // Her own brows lie over the hair, and would stay to be seen over what is drawn. So each goes under it; over the hair
     // stays only what crosses it, and there each face has that hair once more.
@@ -366,7 +471,7 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     const locks = made.filter(one => one.role === 'front-hair')
     const last = made.findLastIndex(one => one.role === 'front-hair' || one.role === 'eyebrow') + 1
     made.splice(last, 0, ...there.flatMap(({ id, fade }) => locks.flatMap((lock): Made[] => {
-      const again = crossed.map(box => within(lock.picture, box)).reduce<Placed | null>((whole, one) => (whole ? joined(whole, one) : one), null)
+      const again = crossed.map(box => softly(lock.picture, box, edge)).reduce<Placed | null>((whole, one) => (whole ? joined(whole, one) : one), null)
       const picture = again && trimmed(again)
       return picture ? [{ name: `${lock.name}.${id}`, role: lock.role, group: 'head', depth: lock.depth, picture, fade, of: lock.of }] : []
     })))
@@ -409,7 +514,7 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
   // Its left is the picture's right.
   const joints = A.body && Object.fromEntries(['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'].flatMap(name => (['l', 'r'] as const).flatMap(side => {
     const point = at(`${name}_${side}`)
-    return point ? [[`${name}${side === 'l' ? 'R' : 'L'}`, { x: point[0], y: point[1], score: 1 }]] : []
+    return point ? [[`${name}${side === 'l' ? 'R' : 'L'}`, { x: point[0], y: point[1], score: typeof point[2] === 'number' && Number.isFinite(point[2]) ? point[2] : 1 }]] : []
   })))
 
   const families: Family[] = [
@@ -456,14 +561,18 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
     return { material, centerX: (x0 + x1) / 2, centerY: (y0 + y1) / 2, width, height, leftCornerY: (y0 + y1) / 2, rightCornerY: (y0 + y1) / 2, fillRatio: 0.8, aperture: Math.min(4, height / width) }
   }
   const materials = ['mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow', 'mouthManiac']
+  const { partProfile, bridgedOrnamentChains, bridgedSkirt } = buildPartProfile(model, made, shown)
   const keptFace = laughs.eyes && laughs.mouth ? laughing?.one.expression : undefined
+  const unbridgedChains = Math.max(0, model.chains - bridgedOrnamentChains.size)
   const lost: Lost = {
     faces: model.expressions.filter(({ id }) => id !== keptFace && !faceDrawn.has(id)).map(({ id, labels }) => ({ id, names: labels })),
     laugh: keptFace !== undefined,
+    smile: keptFace === 'smile',
     toggles: model.toggles,
     parts: model.parts,
-    chains: model.chains,
+    chains: unbridgedChains,
   }
+  const bridged: Bridged = { chains: bridgedOrnamentChains.size, skirt: bridgedSkirt }
   const playback = {
     kind: 'myriad-figure',
     version: 8,
@@ -509,10 +618,11 @@ export function convert(model: LivlivModel, pictureOf: (layer: LivlivLayer, path
       // Of a standing one the body is one drawing down to the feet: turned as a chest is, its legs would grow thick and thin.
       torso: { enabled: A.groundY === null, blend: 0.5, centerX: neckX, radiusX: 0.95 * faceWidth, radiusZ: 0.55 * faceWidth, yawFollowScale: 0 },
     },
+    ...(partProfile ? { partProfile } : {}),
     turnKeyforms,
   }
 
-  return { playback, atlas, lost }
+  return { playback, atlas, lost, bridged }
 }
 
 /** Between two cuts of the atlas (docs/format.md §7). */

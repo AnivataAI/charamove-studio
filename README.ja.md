@@ -63,7 +63,7 @@ Charamove Studio で編集するデータを**フィギュア**と呼びます�
 | --- | --- | --- |
 | Charamove フィギュア：`.chara` ファイル、または `manifest.json` と `atlas.png` を含むフォルダ | 可 | 可 |
 | このアプリのプロジェクトファイル（`.charaproj`） | 可 | 可 |
-| [LivLiv](https://github.com/livliv-dev) のキャラクター（`.livliv`） | 変換後に可 | 可 |
+| [LivLiv](https://github.com/livliv-dev) のキャラクター（`.livliv`） | 動きの大きさ、装い、レイヤー。ほかは変換後に可 | 可 |
 | [Catchlight](https://github.com/hyperlogue/catchlight) のキャラクター（`.clm`） | 不可 | 可 |
 
 キャラクターの権利は作者にあります。作ったものを公開する前に、キャラクターの利用条件を確認してください。

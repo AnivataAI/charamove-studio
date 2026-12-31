@@ -834,7 +834,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2913,7 +2913,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-edit"
 version = "0.1.0"
-source = "git+https://github.com/AnivataAI/charamove-player?rev=5616cdf0af6c5fb36a67de68307f67b159ef9921#5616cdf0af6c5fb36a67de68307f67b159ef9921"
+source = "git+https://github.com/AnivataAI/charamove-player?rev=f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06#f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06"
 dependencies = [
  "miniz_oxide 0.8.9",
  "png",
@@ -2925,7 +2925,7 @@ dependencies = [
 [[package]]
 name = "myriad-figure-export"
 version = "0.1.0"
-source = "git+https://github.com/AnivataAI/charamove-player?rev=5616cdf0af6c5fb36a67de68307f67b159ef9921#5616cdf0af6c5fb36a67de68307f67b159ef9921"
+source = "git+https://github.com/AnivataAI/charamove-player?rev=f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06#f6ad1031e1d5ee928cdb8fa0a22d3f10de4a5b06"
 dependencies = [
  "serde",
  "serde_json",

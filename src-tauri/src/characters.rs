@@ -6,7 +6,7 @@
 //! and checks what is in the file; until it has told what that is, the character is not one of those there are.
 
 use std::fs;
-use std::io::Read as _;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -49,6 +49,20 @@ fn kind_of(path: &Path) -> Option<&'static Kind> {
     KINDS
         .iter()
         .find(|kind| ending.eq_ignore_ascii_case(kind.ending))
+}
+
+/// What comes over the network: that it broke off is told by its code, apart from what goes wrong on the disk.
+struct Coming<R>(R);
+
+impl<R: Read> Read for Coming<R> {
+    fn read(&mut self, piece: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            match self.0.read(piece) {
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                read => return read.map_err(|_| std::io::Error::other("livliv-download")),
+            }
+        }
+    }
 }
 
 pub struct Characters {
@@ -105,6 +119,12 @@ impl Characters {
         Some((file, ext))
     }
 
+    /// What was kept in `<hash>.json` for `hash`, if present and valid JSON.
+    pub(crate) fn told_value(&self, hash: &str) -> Option<Value> {
+        let told = self.told(hash).ok()?;
+        serde_json::from_slice(&fs::read(told).ok()?).ok()
+    }
+
     /// What was told of each there is, the one taken in last first.
     pub fn all(&self) -> Result<Vec<Value>, String> {
         let mut all = Vec::new();
@@ -150,14 +170,41 @@ impl Characters {
         if head != kind.head {
             return Err(kind.not_one.into());
         }
+        self.copy_in(kind, file, None)
+    }
+
+    /// Copies in what comes over the network, which has to be one of LivLiv's, `length` long when that was said; gives
+    /// its SHA-256.
+    pub fn import_bytes(&self, reader: impl Read, length: Option<u64>) -> Result<String, String> {
+        let kind = &KINDS[0];
+        if length.is_some_and(|length| length > MOST_BYTES) {
+            return Err(kind.large.into());
+        }
+        let mut coming = Coming(reader);
+        let mut head = vec![0; kind.head.len()];
+        coming.read_exact(&mut head).map_err(|error| match error.kind() {
+            ErrorKind::UnexpectedEof => kind.not_one.to_owned(),
+            _ => error.to_string(),
+        })?;
+        if head != kind.head {
+            return Err(kind.not_one.into());
+        }
+        self.copy_in(kind, coming, length)
+    }
+
+    /// Copies one of `kind` in, `rest` being what comes after its head and `length` all of it, when that is known; gives
+    /// its SHA-256.
+    fn copy_in(&self, kind: &Kind, rest: impl Read, length: Option<u64>) -> Result<String, String> {
         let partial = self.shelf().join(format!(".{}.partial", unique()));
-        let mut copy = || -> Result<String, String> {
-            std::io::Seek::rewind(&mut file).map_err(|error| error.to_string())?;
-            // It may have grown since.
-            let (hash, bytes) = copy_hashed(&mut (&mut file).take(MOST_BYTES + 1), &partial)
+        let copy = || -> Result<String, String> {
+            // It may be more than was said.
+            let (hash, bytes) = copy_hashed(&mut kind.head.chain(rest).take(MOST_BYTES + 1), &partial)
                 .map_err(|error| error.to_string())?;
             if bytes > MOST_BYTES {
                 return Err(kind.large.into());
+            }
+            if length.is_some_and(|length| length != bytes) {
+                return Err("livliv-download".into());
             }
             fs::rename(&partial, self.told(&hash)?.with_extension(kind.ending))
                 .map_err(|error| error.to_string())?;
@@ -176,7 +223,13 @@ impl Characters {
     pub fn keep(&self, told: &Value) -> Result<(), String> {
         let hash = told.get("hash").and_then(Value::as_str).unwrap_or_default();
         let file = self.file(hash)?;
-        let bytes = serde_json::to_vec(told).map_err(|error| error.to_string())?;
+        let mut told = told.clone();
+        // One had on the Market stays told so, wherever its file is taken in from again: a project does not take it along.
+        let had = self.told_value(hash).and_then(|mut had| had.get_mut("from").map(Value::take));
+        if let Some(from) = had.filter(|from| from["shelf"] == "market" && told["from"]["shelf"] != "market") {
+            told["from"] = from;
+        }
+        let bytes = serde_json::to_vec(&told).map_err(|error| error.to_string())?;
         if bytes.len() > MOST_TOLD {
             return Err("livliv-broken".into());
         }
@@ -339,5 +392,46 @@ mod tests {
         characters.remove(&hash).unwrap();
         assert!(characters.all().unwrap().is_empty() && characters.bytes(&hash).is_err());
         assert!(characters.remove("..").is_err());
+    }
+
+    #[test]
+    fn bytes_are_imported_with_the_same_checks_as_a_file() {
+        let (_dir, characters) = opened();
+        let data = b"PK\x03\x04 from livliv";
+        let hash = characters.import_bytes(&data[..], Some(data.len() as u64)).unwrap();
+        assert_eq!(characters.import_bytes(&data[..], None).unwrap(), hash);
+        assert_eq!(characters.bytes(&hash).unwrap(), data);
+        assert_eq!(characters.import_bytes(&b"<html>"[..], None).unwrap_err(), "livliv-not-one");
+        assert_eq!(characters.import_bytes(&b"PK"[..], None).unwrap_err(), "livliv-not-one");
+        assert_eq!(characters.import_bytes(&data[..], Some(MOST_BYTES + 1)).unwrap_err(), "livliv-large");
+        assert_eq!(characters.import_bytes(&data[..], Some(data.len() as u64 + 10)).unwrap_err(), "livliv-download");
+        // Broken off, in its head or after it.
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(ErrorKind::UnexpectedEof.into())
+            }
+        }
+        for sent in [&b"PK"[..], &data[..]] {
+            assert_eq!(characters.import_bytes(sent.chain(Broken), None).unwrap_err(), "livliv-download");
+        }
+        // Only the valid file stays; no .partial left behind.
+        assert_eq!(fs::read_dir(characters.shelf()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn one_from_the_market_stays_told_so() {
+        let (_dir, characters) = opened();
+        let hash = characters.import_bytes(&b"PK\x03\x04 maple"[..], None).unwrap();
+        let told = |from: Value| json!({ "hash": hash, "about": { "name": "Maple" }, "from": from });
+        let market = json!({ "shelf": "market", "id": "maple-2d", "rev": "r1" });
+        characters.keep(&told(market.clone())).unwrap();
+        characters.keep(&json!({ "hash": hash, "about": { "name": "Maple" } })).unwrap();
+        assert_eq!(characters.told_value(&hash).unwrap()["from"], market);
+        characters.keep(&told(json!({ "shelf": "mine", "id": "c1", "rev": "r2" }))).unwrap();
+        assert_eq!(characters.told_value(&hash).unwrap()["from"], market);
+        let newer = json!({ "shelf": "market", "id": "maple-2d", "rev": "r2" });
+        characters.keep(&told(newer.clone())).unwrap();
+        assert_eq!(characters.told_value(&hash).unwrap()["from"], newer);
     }
 }

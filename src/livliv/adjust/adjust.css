@@ -1,0 +1,21 @@
+/* The workspace a LivLiv character is adjusted in: the studio's own parts (../../studio.css), and what only it has. */
+.adjust { --left-panel: 260px; --right-panel: 344px; }
+.adjust .library .lists ul { margin: 0; padding: 0; list-style: none; }
+.adjust-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.adjust-canvas:active { cursor: grabbing; }
+.adjust-look { display: flex; align-items: center; gap: 4px; padding: 6px; }
+.adjust-how { position: absolute; top: 14px; left: 16px; margin: 0; pointer-events: none; }
+.adjust .panel .slider { --slider-name: 64px; }
+.layer-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.layer-list ul { width: 100%; max-height: min(420px, 46vh); margin: 0; padding: 4px; overflow: hidden auto; list-style: none; border-radius: 12px; background: var(--well); }
+.layer-list li { position: relative; }
+.layer-list .row { min-height: 44px; padding: 3px 40px 3px 4px; gap: 10px; font-size: 13px; }
+.layer-list .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-list .thumb { flex: none; width: 36px; height: 36px; border-radius: 8px; background: var(--stage) center / contain no-repeat; }
+.layer-list li > .button.icon { position: absolute; top: 50%; right: 4px; translate: 0 -50%; opacity: 0; transition: opacity 0.14s; }
+.layer-list li:is(:hover, :focus-within, [data-gone]) > .button.icon { opacity: 1; }
+.layer-list li[data-gone] :is(.thumb, .name) { opacity: 0.35; }
+.layer-order { display: inline-flex; align-items: center; gap: 2px; }
+/* Its list goes up and down. */
+.layer-order .icon svg { transform: rotate(90deg); }
+.layer-locked { display: flex; align-items: center; gap: 6px; }

@@ -6,6 +6,7 @@ import { onceAt } from './atOnce.ts'
 import type { Film } from './document.ts'
 import type { Sounds } from './sounds.ts'
 import { breathe } from '../breathe.ts'
+import { loadKey } from '../livliv/toggles.ts'
 import { Backdrops } from './backdrops.ts'
 import { Scenes } from '../scenes/scenes.ts'
 import type { Stopped } from './agentScenes.ts'
@@ -140,7 +141,7 @@ export function acrossOf(count: number, aspect: number): number {
 }
 
 export class Looker {
-  /** `of`: who it is of, by their packages. */
+  /** `of`: who it is of, as each is loaded. */
   private run: { of: string, run: Run } | null = null
   private leaving: ReturnType<typeof setTimeout> | null = null
   private last: Promise<unknown> = Promise.resolve()
@@ -394,7 +395,7 @@ export class Looker {
     if (bench.film?.id !== film.id) throw new Error('film-changed')
     if (!bench.complete) throw new Error('figure-not-ready')
     const all = everyone(film)
-    const of = all.map(who => `${idOf(who)} ${bench.member(who)!.package}`).join()
+    const of = all.map(who => `${idOf(who)} ${loadKey(bench.member(who))}`).join()
     if (this.run?.of !== of || [...this.run.run.cast?.values() ?? [this.run.run]].some(({ gone }) => gone)) {
       this.drop()
       const cast = new Map<Who, Run>()

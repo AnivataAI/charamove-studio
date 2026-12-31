@@ -10,11 +10,12 @@ import type { Box, Leans } from './camera.ts'
 import type { Who } from './cast.ts'
 import type { Shown } from './compose.ts'
 import type { Brand } from '../livliv/sign.ts'
+import type { OwnFace, ToggleSlot } from '../livliv/toggles.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { FigurePlayer, resolveFigureLight } from '@charamove/player'
 import { LEANS } from './camera.ts'
-import { plainOf, standing } from './cast.ts'
-import { BREATH, endOf } from './document.ts'
+import { figureOf, plainOf, standing } from './cast.ts'
+import { BREATH, endOf, isUnlit } from './document.ts'
 import { between, lightAt, lightingOf, litApart, type Lighting } from '../scenes/lights.ts'
 import { loops, once } from './loop.ts'
 import { lightAtlasOf, shades } from '../lightAtlas.ts'
@@ -22,7 +23,8 @@ import { lightOf, AT_REST, risesOf, type Rises } from '../looking.ts'
 import { drivingOf, moveDrawings } from '../drawings.ts'
 import { facesOf, followed, steadied } from '../faces.ts'
 import { madeOf } from '../livliv/made.ts'
-import { brand, signOn } from '../livliv/sign.ts'
+import { brand, signKeyOf, signOn } from '../livliv/sign.ts'
+import { ownId } from '../livliv/toggles.ts'
 import { changedFrom } from './changes.ts'
 import { cutBy, seenStep, timeOf } from './cuts.ts'
 import { filled } from './fills.ts'
@@ -79,8 +81,37 @@ const stepAt = (time: number) => Math.max(0, stepOf(time))
 const SETTLES = 8
 const QUARTER = 0.25
 
-/** What there may be nothing for in one: a part of hers, or a mouth that moves. */
-export type Lack = Part | 'mouth'
+/** What there may be nothing for in one: a part of hers, a mouth that moves, or wind alone (under part light). */
+export type Lack = Part | 'mouth' | 'wind'
+
+/** Which entry of `without`, if any, keeps `part`/`kind` from doing anything on this character. */
+export function lackedBy(without: readonly Lack[], part: Part | 'mouth' | undefined, kind?: string): Lack | null {
+  if (!part) return null
+  if (part === 'light' && kind === 'wind') return without.includes('light') ? 'light' : without.includes('wind') ? 'wind' : null
+  return without.includes(part) ? part : null
+}
+
+/** What one can do in a film: not the parts of `without`, and of a LivLiv character the faces and the toggles that are its own. */
+export interface Can {
+  /** The parts there is nothing for in them, as whoever draws them says (Run). */
+  without: readonly Lack[]
+  own?: readonly OwnFace[]
+  toggles?: readonly ToggleSlot[]
+}
+
+/** Why a segment does nothing: there is nothing for it in them; the light of the film does not fall on them; or they have no such face, or toggle, of their own. */
+export type Why = Lack | 'unlit' | 'no-face' | 'no-toggle'
+
+/** Why `segment` does nothing on whom it is for in `film`, null when it does something. `can`: what they can do; null while that is not known. */
+export function whyNot(film: Pick<Film, 'figure' | 'others' | 'falls'>, can: Can | null, { row, part, kind, who }: Pick<Segment, 'part' | 'kind' | 'who'> & { row?: Segment['row'] }): Why | null {
+  const lack = can && lackedBy(can.without, part ?? (row === 'mouth' ? row : undefined), kind)
+  if (lack) return lack
+  if (part === 'light' && kind !== 'wind' && isUnlit(film, figureOf(film, who))) return 'unlit'
+  const own = ownId(kind)
+  if (can && part === 'face' && own !== null && !can.own?.some(({ id }) => id === own)) return 'no-face'
+  if (can && part === 'toggle' && !can.toggles?.some(({ id }) => id === own)) return 'no-toggle'
+  return null
+}
 
 /** One moved through a film, by whichever player draws it: FigureRun here, LivLivRun (../livliv/run.ts), or CatchlightRun (../catchlight/run.ts). */
 export interface Run extends Shown {
@@ -162,6 +193,12 @@ export class FigureRun implements Run {
 
   private get watermark() {
     return madeOf(this.manifest.anime25dPlayback as object)?.about.watermark ?? { kind: 'none' as const, center: false }
+  }
+
+  /** Shares full-frame mark identity with native LivLiv characters so mixed casts never double-paint the same corner mark. */
+  get signKey(): string | undefined {
+    if (this.watermark.kind === 'other') return 'other'
+    return this.brand ? signKeyOf(this.watermark) : undefined
   }
 
   /** A film's mark goes by its time; in an action it is still, or it would be in a loop at another moment each time round. */

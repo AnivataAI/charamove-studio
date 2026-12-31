@@ -20,9 +20,12 @@ export const everyone = ({ figure, others }: Pick<Film, 'figure' | 'others'>): W
 
 export const otherOf = ({ others }: Pick<Film, 'others'>, who: Who): Other | undefined => (who === undefined ? undefined : others?.find(({ id }) => id === who))
 
+/** The figure of `who`. */
+export const figureOf = (film: Pick<Film, 'figure' | 'others'>, who: Who): Film['figure'] | undefined => (who === undefined ? film.figure : otherOf(film, who)?.figure)
+
 /** What one is called: by the name of their figure, and by a number where there are two of it. */
 export function callOf(film: Pick<Film, 'figure' | 'others'>, who: Who): string {
-  const named = everyone(film).map(each => ({ who: each, name: (otherOf(film, each)?.figure ?? film.figure)!.name }))
+  const named = everyone(film).map(each => ({ who: each, name: figureOf(film, each)!.name }))
   const own = named.find(each => each.who === who)
   if (!own) return ''
   const same = named.filter(({ name }) => name === own.name)

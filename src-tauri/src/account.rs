@@ -329,7 +329,7 @@ impl Account {
     }
 
     pub fn open(&self, page: Page) -> Result<(), String> {
-        open_browser(self.page_url(page)?)
+        crate::net::open_url(&self.page_url(page)?, "account-page")
     }
 
     /// Gives up signing in.
@@ -432,28 +432,6 @@ fn shown(kept: &Kept) -> Known {
     let ended = (if renew { kept.refresh_until } else { kept.until }) <= now();
     let renew_at = (renew && !ended).then(|| kept.until.saturating_sub(session::EARLY));
     Known { name: kept.name.clone(), job_access:kept.job_access, avatar_png: None, points: kept.points, ended, mode: kept.mode, renew_at }
-}
-
-/// Opens one of the service's pages in the user's browser.
-fn open_browser(url: String) -> Result<(), String> {
-    use std::process::{Command, Stdio};
-    let mut command = if cfg!(target_os = "macos") {
-        Command::new("/usr/bin/open")
-    } else if cfg!(target_os = "windows") {
-        let mut command = Command::new("rundll32");
-        command.arg("url.dll,FileProtocolHandler");
-        command
-    } else {
-        Command::new("xdg-open")
-    };
-    command.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let opened = if cfg!(target_os = "linux") {
-        // It may stay until the browser ends.
-        command.spawn().map(|mut opening| std::thread::spawn(move || opening.wait())).is_ok()
-    } else {
-        command.status().is_ok_and(|status| status.success())
-    };
-    if opened { Ok(()) } else { Err("account-page".into()) }
 }
 
 #[cfg(test)]

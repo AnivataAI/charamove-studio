@@ -63,7 +63,7 @@ Charamove Studio는 **피규어**를 다룹니다. 피규어는 여러 레이어
 | --- | --- | --- |
 | Charamove 피규어: `.chara` 파일, 또는 `manifest.json`과 `atlas.png`가 있는 폴더 | 가능 | 가능 |
 | 이 앱의 프로젝트 파일(`.charaproj`) | 가능 | 가능 |
-| [LivLiv](https://github.com/livliv-dev) 캐릭터(`.livliv`) | 변환 후 가능 | 가능 |
+| [LivLiv](https://github.com/livliv-dev) 캐릭터(`.livliv`) | 움직임, 착용, 레이어. 나머지는 변환 후 가능 | 가능 |
 | [Catchlight](https://github.com/hyperlogue/catchlight) 캐릭터(`.clm`) | 불가 | 가능 |
 
 캐릭터의 권리는 제작자에게 있습니다. 결과물을 공개하기 전에 캐릭터의 이용 조건을 확인하세요.

@@ -9,18 +9,20 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
 import { useAlive } from './alive'
 import { CharacterTerms } from './CharacterTerms'
-import { Button } from './controls'
+import { Button, Field } from './controls'
 import { copy, language } from './copy'
 import { Icon } from './Icon'
-import { isCharacter } from './livliv/about'
+import { readCharacter } from './livliv/about'
 import { alikeIn, faceName, termsOf } from './livliv/made'
 import { readFrom, takeAsFigure } from './livliv/take'
+import { ToggleChoices } from './livliv/ToggleChoices'
+import { nextToggles, statesOf, togglesOf } from './livliv/toggles'
 import { PlayerMark } from './PlayerMark'
 import { Sheet } from './Sheet'
 
 /** What the figure has not of the character, a line each. */
 export function lostSaid(lost: Lost): string[] {
-  const { laugh, toggles, parts, chains } = lost
+  const { laugh, smile, toggles, parts, chains } = lost
   const { alike, gone } = alikeIn(lost)
   const names = (faces: Lost['faces']) => faces.map(face => faceName(face, language))
   const said = copy.livliv
@@ -28,6 +30,7 @@ export function lostSaid(lost: Lost): string[] {
     ...(alike.length > 0 ? [said.lostFaces(names(alike))] : []),
     ...(gone.length > 0 ? [said.goneFaces(names(gone))] : []),
     ...(laugh ? [] : [said.lostLaugh]),
+    ...(smile ? [said.lostSmile] : []),
     ...(toggles > 0 ? [said.lostToggles(toggles)] : []),
     ...(parts > 0 ? [said.lostParts(parts)] : []),
     ...(chains > 0 ? [said.lostChains(chains)] : []),
@@ -52,8 +55,9 @@ export function ConvertSheet({ host, path, onMade, onOpen, onClose }: {
   const [now, setNow] = useState<Now>({ at: 'choose' })
   const [wrong, setWrong] = useState<string | null>(null)
   const [characters, setCharacters] = useState<readonly Character[]>([])
+  const [chosenToggles, setChosenToggles] = useState<Record<string, boolean> | undefined>(undefined)
   const alive = useAlive()
-  useEffect(() => { host.characters().then(found => { if (alive.current) setCharacters(found.filter(isCharacter).filter(({ kind }) => kind === undefined)) }, console.error) }, [host, alive])
+  useEffect(() => { host.characters().then(found => { if (alive.current) setCharacters(found.flatMap(each => readCharacter(each) ?? []).filter(({ kind }) => kind === undefined)) }, console.error) }, [host, alive])
 
   const making = useRef<AbortController>(undefined)
   useEffect(() => () => making.current?.abort(), [])
@@ -71,11 +75,15 @@ export function ConvertSheet({ host, path, onMade, onOpen, onClose }: {
       setNow(back)
     }
   }
-  const read = (whence: Whence) => during(copy.livliv.reading, { at: 'choose' }, async () => ({ at: 'read', read: await readFrom(host, whence) }))
+  const read = (whence: Whence) => during(copy.livliv.reading, { at: 'choose' }, async () => {
+    const read = await readFrom(host, whence)
+    setChosenToggles(undefined)
+    return { at: 'read', read }
+  })
   const make = (from: Read) => {
     const { signal } = making.current = new AbortController()
     return during(copy.livliv.making, { at: 'read', read: from }, async () => {
-      const taken = await takeAsFigure(host, from, signal)
+      const taken = await takeAsFigure(host, from, signal, chosenToggles)
       await onMade()
       return { at: 'made', taken }
     }, () => making.current?.abort())
@@ -130,9 +138,17 @@ export function ConvertSheet({ host, path, onMade, onOpen, onClose }: {
   }
   if (now.at === 'read') {
     const { read: from } = now
+    const slots = togglesOf(from.file.model)
+    const states = statesOf(slots, chosenToggles)
     return (
       <Sheet title={said.titleOf(from.file.about.name)} onClose={onClose} onEnter={() => void make(from)}>
         <p className="hint">{said.what}</p>
+        {slots.length > 0 && (
+          <Field name={said.chooseToggles}>
+            <ToggleChoices slots={slots} states={states} onSet={patch => setChosenToggles(current => nextToggles(slots, current, patch))} />
+            <p className="hint">{said.chooseTogglesHint}</p>
+          </Field>
+        )}
         {wrong && <p className="note" role="alert">{wrong}</p>}
         <CharacterTerms about={from.file.about} whole={termsOf(from.file.model.meta?.license?.text, from.file.about)} />
         <div className="actions">

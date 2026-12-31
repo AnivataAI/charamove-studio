@@ -1,4 +1,5 @@
 import type { AgentAnswer, AgentCall, AgentsPresent, StudioHost } from '../host.ts'
+import type { Film } from './document.ts'
 import type { Schema } from './schema.ts'
 import { groundAt, placeFor } from '../scenes/placed.ts'
 import assert from 'node:assert/strict'
@@ -6,8 +7,10 @@ import { addRemark, changeRemark, ofFilm, openRemarks } from '../remarks.ts'
 import { test } from 'node:test'
 import tools from '../../src-tauri/src/tools.json' with { type: 'json' }
 import { Agent } from './agent.ts'
+import { LivLivAccount } from '../livlivAccount.ts'
+import { LivLivShelf } from '../livlivShelf.ts'
 import { AgentDesk, nameOfClient } from './agentDesk.ts'
-import { acrossOf } from './agentLook.ts'
+import { acrossOf, Looker } from './agentLook.ts'
 import { askedOfAgent, setupsFor } from './agentSetups.ts'
 import { Bench, HAND } from './bench.ts'
 import { spoken } from './agent.ts'
@@ -605,25 +608,36 @@ test('a character of LivLiv’s goes in a film, and is told of with its terms an
   await bench.listCharacters()
   // Read and drawn only where there is a page.
   Object.assign(bench, {
-    characterCan: async () => ({ whole: false, faces: ['smile'], without: ['gesture', 'light'] }), takeCharacter: async () => ({ hash, about }),
+    characterCan: async () => ({ whole: false, faces: ['smile'], without: ['gesture', 'wind'] }), takeCharacter: async () => ({ hash, about }),
     readyCharacter: async () => ({ figure: { key, package: hash, name: 'Liv', kind: 'livliv' }, canvas: { width: 10, height: 10 }, stand: { x: 0.5, y: 1, size: 1 } }),
   })
   assert.ok((await did('get_project')).figures.some((figure: { key: string, livliv?: boolean }) => figure.key === key && figure.livliv))
   const can = await did('get_figure', { figure: key })
-  assert.deepEqual([can.source_license, can.source_author, can.faces_drawn, 'light' in can.kinds, can.gestures.R], [about.license, about.author, ['smile'], false, []])
+  assert.deepEqual([can.source_license, can.source_author, can.faces_drawn, 'light' in can.kinds, can.kinds.light.includes('wind'), can.kinds.light.includes('sunset'), can.gestures.R], [about.license, about.author, ['smile'], true, false, true, []])
   assert.equal((await did('manage_figure', { action: 'bring_in', path: '/a/b.livliv', label: 'x' })).key, key)
   assert.equal((await did('open_project', { new: 'Song', figure: key })).project.figure.key, key)
   assert.deepEqual([bench.film!.figure!.kind, bench.film!.version], ['livliv', 7])
   assert.equal((await failed('open_project', { new: 'Idle', figure: key, action: 'idle' })).code, 'cannot_do')
   for (const [tool, args] of [['open_figure', { figure: key }], ['manage_figure', { action: 'rename', figure: key, name: 'x', label: 'x' }], ['look_figure', { figure: key }]] as const) assert.match((await failed(tool, args)).how, /only be put in a film/)
-  bench.put({ her: { package: hash, gestures: { L: [], R: [] }, without: ['gesture', 'light'], run: { size: { width: 10, height: 10 }, face: null, leans: {} }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  bench.put({ her: { package: hash, gestures: { L: [], R: [] }, acts: [], without: ['gesture', 'wind'], run: { size: { width: 10, height: 10 }, face: null, leans: {} }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
   const { rev } = await did('get_project')
-  for (const segment of [{ row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 }, { row: 'her', part: 'gesture', kind: 'wave', side: 'R', start: 1, duration: 2 }]) assert.match((await failed('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment }] })).how, /cannot do: gesture, light and wind/)
+  // Light works on new LivLiv films, while wind and gestures are still refused.
+  await did('edit_timeline', { base_rev: rev, label: 'x', steps: [{ do: 'add', segment: { row: 'her', part: 'light', kind: 'sunset', start: 0, duration: 2 } }] })
+  const rev2 = (await did('get_project')).rev
+  for (const segment of [{ row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 }, { row: 'her', part: 'gesture', kind: 'wave', side: 'R', start: 1, duration: 2 }]) assert.match((await failed('edit_timeline', { base_rev: rev2, label: 'x', steps: [{ do: 'add', segment }] })).how, /cannot do: gesture, wind/)
   // In a film made for another figure, what she cannot do stays, and is told of.
   bench.perform([{ do: 'add', segment: { row: 'her', part: 'light', kind: 'wind', start: 1, duration: 1 } as never }], 'add', { by: HAND })
   const { figure } = (await did('get_project')).project
-  assert.deepEqual(figure.does_not_do, bench.film!.segments.map(({ id }) => id))
-  assert.match(figure.does_not_do_how, /^1 segments? /)
+  assert.equal(figure.does_not_do.length, 1)
+  assert.match(figure.does_not_do_how, /^1 segments? .*cannot do: gesture, wind/)
+  // On an older film without falls.light, AI gets a distinct message telling the user to enable it, and AI cannot toggle falls itself.
+  bench.perform([{ do: 'film', set: { falls: null } }], 'film', { by: HAND })
+  const revOld = (await did('get_project')).rev
+  assert.match((await failed('edit_timeline', { base_rev: revOld, label: 'x', steps: [{ do: 'add', segment: { row: 'her', part: 'light', kind: 'warm', start: 2, duration: 2 } }] })).how, /enable it in film settings/)
+  assert.match((await failed('edit_timeline', { base_rev: revOld, label: 'x', steps: [{ do: 'film', set: { falls: ['light'] } }] })).how, /no steps\[0\]\.set\.falls/)
+  const oldFigure = (await did('get_project')).project.figure
+  assert.equal(oldFigure.does_not_do.length, 2)
+  assert.match(oldFigure.does_not_do_how, /enable it in film settings/)
 })
 
 test('the looks there are for a figure are told, and one it was not drawn for is refused', async () => {
@@ -1092,4 +1106,362 @@ test('puts in one of the user’s own actions, for whom and where it is told', a
   assert.match((await failed('edit_timeline', { base_rev: now, label: 'x', steps: [{ do: 'put_action', action: 'nothing', at: 4 }] })).how, /none of the user’s own actions/)
   for (const at of [-1, 20, 4000]) assert.match((await failed('edit_timeline', { base_rev: now, label: 'x', dry_run: true, steps: [{ do: 'put_action', action, at }] })).how, /at is within the film/)
   assert.equal(bench.film!.segments.length, 4)
+})
+
+test('AI LivLiv shelves: signed-out samples only, offline cache, 50-item cap + more, bring_in, foreign/expired refusal, and zero token/code leak', async () => {
+  const SECRET_TOKEN = 'SECRET_LIVLIV_TOKEN_XYZ_987654'
+  const SECRET_CODE = 'SECRET_LOGIN_CODE_4242'
+  const logs: string[] = []
+  const origError = console.error
+  const origLog = console.log
+  console.error = (...args: unknown[]) => logs.push(args.map(String).join(' '))
+  console.log = (...args: unknown[]) => logs.push(args.map(String).join(' '))
+  try {
+    let signedIn = false
+    let offline = false
+    let expiredOnDownload = false
+    const films = new Map<string, { id: string, name?: string }>()
+    const localChars: Record<string, unknown>[] = []
+    const mineItems = Array.from({ length: 48 }, (_, i) => ({
+      id: `mine_${i + 1}`, name: `Mine ${i + 1}`, picture: null, package: `/api/app/characters/mine_${i + 1}/export`, rev: `r${i + 1}`,
+    }))
+    const marketItems = [
+      { id: 'mkt_ok', name: { en: 'Market Star', zh: '商城之星' }, picture: null, rev: 'mr2', state: 'ok' as const },
+      { id: 'mkt_exp', name: { en: 'Plus Only' }, picture: null, rev: 'mr1', state: 'plus_expired' as const },
+      { id: 'mkt_rem', name: { en: 'Removed One' }, picture: null, rev: 'mr1', state: 'removed' as const },
+      { id: 'mkt_ref', name: { en: 'Refunded One' }, picture: null, rev: 'mr1', state: 'refunded' as const },
+    ]
+    const sampleItems = [
+      { id: 'smp_nana', name: 'Nana Sample', picture: null, package: '/app-samples/nana.livliv', rev: 'sr1' },
+      { id: 'smp_koko', name: 'Koko Sample', picture: null, package: '/app-samples/koko.livliv', rev: 'sr1' },
+    ]
+    const downloadedHash = 'b'.repeat(64)
+    const ownFaces = [{ id: 'smile', label: 'Smile', labels: { en: 'Smile', zh: '笑' } }, { id: 'x_star', label: 'Starry', labels: { en: 'Starry' } }]
+    const toggles = [
+      { id: 'glasses', group: null, defaultOn: false, labels: { en: 'Glasses', zh: '眼镜' } },
+      { id: 'hat_red', group: 'hat', defaultOn: true, labels: { en: 'Red Hat' } },
+      { id: 'hat_blue', group: 'hat', defaultOn: false, labels: { en: 'Blue Hat' } },
+    ]
+
+    const host = {
+      films: async () => [...films.values()].map(({ id, name = '' }) => ({ id, name, changed: 0, action: false })),
+      readFilm: async (id: string) => structuredClone(films.get(id)),
+      writeFilm: async (film: { id: string }) => { films.set(film.id, structuredClone(film)) },
+      figures: async () => [{ key: 'mira', name: 'Mira', versions: ['p1'] }],
+      characters: async () => structuredClone(localChars),
+      keepCharacter: async (ch: Record<string, unknown>) => {
+        const idx = localChars.findIndex(c => c.hash === ch.hash)
+        if (idx >= 0) localChars[idx] = structuredClone(ch)
+        else localChars.push(structuredClone(ch))
+      },
+      // The shell never gives the token to the page; were it to, it would not go on to an AI.
+      livlivAccount: async () => (signedIn ? { email: 'u@example.com', name: 'User', ended: false, token: SECRET_TOKEN } : null),
+      livlivAccountBegin: async () => ({ code: SECRET_CODE, wait: 1 }),
+      livlivAccountAsk: async () => ({ state: 'waiting' as const, wait: 1 }),
+      livlivAccountStop: async () => {},
+      livlivAccountLook: async () => (signedIn ? { email: 'u@example.com', name: 'User', ended: false, token: SECRET_TOKEN } : null),
+      livlivAccountLeave: async () => true,
+      livlivAccountOpen: async () => {},
+      livlivCharacters: async () => {
+        if (offline) throw new Error('livliv-unreachable')
+        return { items: mineItems, next: 'cursor_2' }
+      },
+      livlivMarket: async () => {
+        if (offline) throw new Error('livliv-unreachable')
+        return { items: marketItems, next: null }
+      },
+      livlivSamples: async () => {
+        if (offline) throw new Error('livliv-unreachable')
+        return sampleItems
+      },
+      livlivPicture: async () => new Uint8Array(),
+      livlivDownload: async (pkg: string) => {
+        if (expiredOnDownload) throw new Error('livliv-account-ended')
+        if (pkg.includes('mine_2')) throw new Error('livliv-refused 403')
+        if (pkg.includes('mine_3')) throw new Error('livliv-down')
+        if (!pkg.includes('mine_1')) throw new Error('livliv-refused 404')
+        return { hash: downloadedHash, rev: 'r1' }
+      },
+      livlivMarketDownload: async (id: string) => {
+        if (expiredOnDownload) throw new Error('livliv-account-ended')
+        if (id === 'mkt_ok') return { hash: 'c'.repeat(64), rev: 'mr2' }
+        throw new Error('livliv-refused 404')
+      },
+      livlivSampleDownload: async (pkg: string) => {
+        if (!pkg.includes('nana')) throw new Error('livliv-refused 404')
+        return { hash: 'd'.repeat(64), rev: 'sr1' }
+      },
+    } as unknown as StudioHost
+
+    const bench = new Bench(host, () => {})
+    // Stub characterCan and keepCharacter so we test end-to-end without WebGL canvas in Node.
+    ;(bench as unknown as { characterCan: (key: string) => Promise<unknown> }).characterCan = async () => ({
+      whole: true, faces: ['smile'], own: ownFaces, toggles, without: ['gesture', 'wind'],
+    })
+    ;(bench as unknown as { keepCharacter: (hash: string, path: string, from?: unknown) => Promise<unknown> }).keepCharacter = async (hash: string, path: string, from?: unknown) => {
+      const ch = { hash, about: { name: path.replace(/\.livliv$/, ''), author: { name: 'Alice' }, license: { id: 'CC-BY' }, watermark: { kind: 'livliv', center: false } }, ...(from ? { from } : {}) }
+      await host.keepCharacter(ch as never)
+      await bench.listCharacters()
+      return ch
+    }
+    const account = new LivLivAccount(host, () => new Promise(() => {}))
+    const shelf = new LivLivShelf(host, () => account.markEnded(), () => {})
+    const agent = new Agent(host, bench, () => {}, null, undefined, { account, shelf })
+    const answers: unknown[] = []
+    const ask = async (tool: string, args: Record<string, unknown> = {}) => {
+      const res = await agent.answer({ client: 'claude-code', from: 1, tool, args })
+      answers.push(res)
+      return res
+    }
+    const did = async (tool: string, args: Record<string, unknown> = {}) => {
+      const res = await ask(tool, args)
+      assert.ok(res.ok, JSON.stringify(res))
+      return res.data as Record<string, any>
+    }
+    const failed = async (tool: string, args: Record<string, unknown> = {}) => {
+      const res = await ask(tool, args)
+      assert.ok(!res.ok, JSON.stringify(res))
+      return res
+    }
+
+    // The user is signing in just now: the code is there to be read off the sheet.
+    void account.signIn()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.equal(account.snapshot().code, SECRET_CODE)
+
+    // 1. Signed out: get_project returns ONLY samples; mine/market bring_in tells AI to ask user to connect in Settings.
+    const projOut = await did('get_project')
+    assert.equal(projOut.livliv.signed_in, false)
+    assert.deepEqual(projOut.livliv.characters.map((c: { id: string, shelf: string }) => [c.shelf, c.id]), [['sample', 'smp_nana'], ['sample', 'smp_koko']])
+    assert.equal(projOut.livliv.more, undefined)
+    const noAuthMine = await failed('manage_figure', { action: 'bring_in', label: 'import mine', livliv: { shelf: 'mine', id: 'mine_1' } })
+    assert.equal(noAuthMine.code, 'cannot_do')
+    assert.match(noAuthMine.how, /connect.*Settings/i)
+    const noAuthMkt = await failed('manage_figure', { action: 'bring_in', label: 'import market', livliv: { shelf: 'market', id: 'mkt_ok' } })
+    assert.equal(noAuthMkt.code, 'cannot_do')
+    assert.match(noAuthMkt.how, /connect.*Settings/i)
+    // Samples CAN still be brought in while signed out!
+    const broughtSample = await did('manage_figure', { action: 'bring_in', label: 'import sample', livliv: { shelf: 'sample', id: 'smp_nana' } })
+    assert.equal(broughtSample.key, `livliv:${'d'.repeat(64)}`)
+    assert.deepEqual(broughtSample.own_faces, [{ id: 'livliv:smile', source_name: 'Smile' }, { id: 'livliv:x_star', source_name: 'Starry' }])
+    assert.deepEqual(broughtSample.toggles, [
+      { id: 'livliv:glasses', source_name: 'Glasses', source_group: null, on: false },
+      { id: 'livliv:hat_red', source_name: 'Red Hat', source_group: 'hat', on: true },
+      { id: 'livliv:hat_blue', source_name: 'Blue Hat', source_group: 'hat', on: false },
+    ])
+    assert.equal(broughtSample.in_film, undefined)
+    assert.deepEqual(broughtSample.kinds.toggle, ['livliv:glasses', 'livliv:hat_red', 'livliv:hat_blue'])
+
+    // 2. Signed in with 50+ characters (48 mine + 4 market + 2 samples = 54 > 50, plus next cursor): capped at 50 with more: true.
+    signedIn = true
+    const accIn = new LivLivAccount(host)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(JSON.stringify(accIn.snapshot()).includes(SECRET_TOKEN))
+    const shelfIn = new LivLivShelf(host, () => accIn.markEnded(), () => {})
+    const agentIn = new Agent(host, bench, () => {}, null, undefined, { account: accIn, shelf: shelfIn })
+    const askIn = async (tool: string, args: Record<string, unknown> = {}) => {
+      const res = await agentIn.answer({ client: 'claude-code', from: 1, tool, args })
+      answers.push(res)
+      return res
+    }
+    // Seed an older local copy of mkt_ok (rev mr1 vs remote mr2) to verify `here: true, newer: true`.
+    await host.keepCharacter({ hash: 'e'.repeat(64), about: { name: 'Market Star', author: null, license: null, watermark: { kind: 'livliv', center: false } }, from: { shelf: 'market', id: 'mkt_ok', rev: 'mr1' } } as never)
+    await bench.listCharacters()
+    const projIn = await askIn('get_project')
+    assert.ok(projIn.ok)
+    const projInData = projIn.data as Record<string, any>
+    assert.equal(projInData.livliv.signed_in, true)
+    assert.equal(projInData.livliv.characters.length, 50)
+    assert.equal(projInData.livliv.more, true)
+    const mktEntry = projInData.livliv.characters.find((c: { id: string }) => c.id === 'mkt_ok')
+    assert.deepEqual(mktEntry, { id: 'mkt_ok', source_name: 'Market Star', shelf: 'market', here: true, newer: true })
+
+    // 3. Foreign / unknown id and Market unavailable states (plus_expired, removed, refunded).
+    for (const bad of [
+      { shelf: 'mine', id: 'someone_elses_id', code: 'not_found', re: /no LivLiv character someone_elses_id/i },
+      { shelf: 'market', id: 'someone_elses_mkt', code: 'not_found', re: /no LivLiv Market character someone_elses_mkt/i },
+      { shelf: 'sample', id: 'unknown_sample', code: 'not_found', re: /no curated LivLiv sample unknown_sample/i },
+      { shelf: 'market', id: 'mkt_exp', code: 'cannot_do', re: /Plus has expired.*Settings/i },
+      { shelf: 'market', id: 'mkt_rem', code: 'cannot_do', re: /removed/i },
+      { shelf: 'market', id: 'mkt_ref', code: 'cannot_do', re: /refunded/i },
+    ]) {
+      const res = await askIn('manage_figure', { action: 'bring_in', label: 'try', livliv: { shelf: bad.shelf, id: bad.id } })
+      assert.ok(!res.ok)
+      assert.equal(res.code, bad.code)
+      assert.match(res.how, bad.re)
+    }
+    // Reject both path and livliv together, and livliv with non-bring_in action.
+    assert.equal((await askIn('manage_figure', { action: 'bring_in', label: 'both', path: '/a.livliv', livliv: { shelf: 'mine', id: 'mine_1' } })).ok, false)
+    assert.equal((await askIn('manage_figure', { action: 'rename', label: 'bad', livliv: { shelf: 'mine', id: 'mine_1' } })).ok, false)
+
+    // 4. Bring in from `mine` and `market` succeeds and returns local key.
+    const broughtMine = await askIn('manage_figure', { action: 'bring_in', label: 'bring mine', livliv: { shelf: 'mine', id: 'mine_1' } })
+    assert.ok(broughtMine.ok)
+    assert.equal((broughtMine.data as Record<string, any>).key, `livliv:${downloadedHash}`)
+    const broughtMkt = await askIn('manage_figure', { action: 'bring_in', label: 'bring market', livliv: { shelf: 'market', id: 'mkt_ok' } })
+    assert.ok(broughtMkt.ok)
+    assert.equal((broughtMkt.data as Record<string, any>).key, `livliv:${'c'.repeat(64)}`)
+    // Real Rust error codes (`livliv-refused 403`, `livliv-down`, `livliv-refused 404`) translate cleanly instead of falling through to `failed`.
+    const refusedErr = await askIn('manage_figure', { action: 'bring_in', label: '403 err', livliv: { shelf: 'mine', id: 'mine_2' } })
+    assert.ok(!refusedErr.ok)
+    assert.equal(refusedErr.code, 'cannot_do')
+    assert.match(refusedErr.how, /cannot be downloaded right now/)
+    const downErr = await askIn('manage_figure', { action: 'bring_in', label: 'down err', livliv: { shelf: 'mine', id: 'mine_3' } })
+    assert.ok(!downErr.ok)
+    assert.equal(downErr.code, 'cannot_do')
+    assert.match(downErr.how, /cannot be reached/i)
+    const missingErr = await askIn('manage_figure', { action: 'bring_in', label: '404 err', livliv: { shelf: 'mine', id: 'mine_4' } })
+    assert.ok(!missingErr.ok)
+    assert.equal(missingErr.code, 'not_found')
+
+    // 5. Offline resilience: get_project does not fail when LivLiv is unreachable.
+    offline = true
+    const shelfOff = new LivLivShelf(host, () => accIn.markEnded(), () => {})
+    const agentOff = new Agent(host, bench, () => {}, null, undefined, { account: accIn, shelf: shelfOff })
+    const projOff = await agentOff.answer({ client: 'claude-code', from: 1, tool: 'get_project', args: {} })
+    answers.push(projOff)
+    assert.ok(projOff.ok)
+    assert.equal((projOff.data as Record<string, any>).livliv.offline, true)
+    const bringOff = await agentOff.answer({ client: 'claude-code', from: 1, tool: 'manage_figure', args: { action: 'bring_in', label: 'off', livliv: { shelf: 'mine', id: 'mine_1' } } })
+    answers.push(bringOff)
+    assert.ok(!bringOff.ok)
+    assert.match(bringOff.how, /cannot be reached/i)
+
+    // 6. Session expired mid-download marks account ended and instructs Settings reconnect.
+    offline = false
+    expiredOnDownload = true
+    const resExp = await askIn('manage_figure', { action: 'bring_in', label: 'exp', livliv: { shelf: 'mine', id: 'mine_1' } })
+    assert.ok(!resExp.ok)
+    assert.equal(resExp.code, 'cannot_do')
+    assert.match(resExp.how, /Settings/i)
+    assert.equal(accIn.snapshot().known?.ended, true)
+
+    account.stop()
+    // 7. Token & login code NEVER appear anywhere in answers or logs, though both are with the accounts that the AI's tools ask.
+    const serialized = JSON.stringify({ answers, logs })
+    assert.equal(serialized.includes(SECRET_TOKEN), false, 'token leaked into MCP answer or log')
+    assert.equal(serialized.includes(SECRET_CODE), false, 'login code leaked into MCP answer or log')
+  } finally {
+    console.error = origError
+    console.log = origLog
+  }
+})
+
+test('what an AI is shown of a character has on what she has on now', async () => {
+  const hash = 'a'.repeat(64)
+  const figure = { key: `livliv:${hash}`, package: hash, name: 'Nana', kind: 'livliv' as const }
+  const made: unknown[] = []
+  const her = (livliv?: object) => ({ package: hash, livliv, make: async () => { made.push(livliv); return { gone: false, dispose() {} } } })
+  let [film, member] = [{ ...newFilm('f', ''), figure } as Film, her()]
+  const bench = { get film() { return film }, member: () => member, loaded: async () => {}, loadMedia: async () => {}, lit: async () => {}, complete: true } as unknown as Bench
+  const looker = new Looker() as unknown as { ready: (bench: Bench) => Promise<unknown>, dispose: () => void }
+  await looker.ready(bench)
+  await looker.ready(bench)
+  const chosen = { toggles: { hat: false } }
+  ;[film, member] = [{ ...film, figure: { ...figure, livliv: chosen } }, her(chosen)]
+  await looker.ready(bench)
+  looker.dispose()
+  assert.deepEqual(made, [undefined, chosen])
+})
+
+test('AI edit_timeline & get_figure: own faces, toggle segments, film/cast livliv toggles & feel, and whole-batch refusals', async () => {
+  const { bench, did, failed } = await studio()
+  const hash1 = 'a'.repeat(64)
+  const hash2 = 'f'.repeat(64)
+  const ownFaces = [{ id: 'smile', label: 'Smile', labels: { en: 'Smile' } }, { id: 'x_blush', label: 'Blush', labels: { en: 'Blush' } }]
+  const toggles = [
+    { id: 'glasses', group: null, defaultOn: false, labels: { en: 'Glasses' } },
+    { id: 'hat_red', group: 'hat', defaultOn: true, labels: { en: 'Red Hat' } },
+    { id: 'hat_blue', group: 'hat', defaultOn: false, labels: { en: 'Blue Hat' } },
+  ]
+  ;(bench as unknown as { characterCan: () => Promise<unknown> }).characterCan = async () => ({
+    whole: true, faces: ['smile'], own: ownFaces, toggles, without: ['gesture', 'wind'],
+  })
+  await did('open_project', { new: 'LivLiv Film' })
+  bench.perform([
+    { do: 'film', set: { figure: { key: `livliv:${hash1}`, package: hash1, name: 'Nana', kind: 'livliv' } } },
+    { do: 'join', id: 'c2', figure: { key: `livliv:${hash2}`, package: hash2, name: 'Momo', kind: 'livliv' }, stand: { x: 0.7, y: 1, size: 0.9 } },
+  ], 'setup', { by: HAND })
+  const makeHer = (pkg: string, livliv?: unknown) => ({
+    package: pkg, livliv, gestures: { L: [], R: [] }, looks: [], own: ownFaces, toggles, lifts: [], acts: [], controls: ['turn'], without: ['gesture', 'wind'],
+    run: { size: { width: 100, height: 100 }, face: null, leans: {}, roles: [], dispose() {} },
+    make: async () => { throw new Error('no page') }, leave: () => {},
+  })
+  ;(bench as unknown as { character: (key: string, chosen?: unknown) => Promise<unknown> }).character = async (key: string, chosen?: unknown) => {
+    return makeHer(key.slice('livliv:'.length), chosen)
+  }
+  bench.put({ her: makeHer(hash1) as never, others: new Map([['c2', makeHer(hash2) as never]]), loading: false })
+
+  const edit = async (...steps: unknown[]) => ({ base_rev: (await did('get_project')).rev, label: 'edit livliv', steps })
+
+  // Valid whole-film livliv on c1 (`film`), c2 (`cast`), own face, and a toggle switched as the film goes on!
+  const ok = await did('edit_timeline', await edit(
+    { do: 'film', set: { livliv: { toggles: { glasses: true }, feel: { hair: 1.5, turn: 0.8 } } } },
+    { do: 'cast', who: 'c2', set: { livliv: { toggles: { hat_blue: true }, feel: { breath: 0.5 } } } },
+    { do: 'add', segment: { row: 'her', part: 'face', kind: 'livliv:x_blush', start: 0.5, duration: 2 } },
+    { do: 'add', segment: { row: 'her', part: 'toggle', kind: 'livliv:hat_blue', start: 1, duration: 2, amount: 1 } },
+    { do: 'add', segment: { row: 'her', part: 'toggle', kind: 'livliv:glasses', start: 2, duration: 2, amount: 0 } },
+  ))
+  assert.deepEqual(bench.film!.figure!.livliv, { toggles: { glasses: true }, feel: { hair: 1.5, turn: 0.8 } })
+  assert.deepEqual(bench.film!.others![0].figure.livliv, { toggles: { hat_red: false, hat_blue: true }, feel: { breath: 0.5 } })
+  assert.equal(bench.film!.version, 40)
+  assert.equal(ok.changed.filter((s: { part?: string }) => s.part === 'toggle').length, 2)
+
+  // get_figure reflects updated toggles’ `on` state & feel multipliers!
+  const fig1 = await did('get_figure', { figure: `livliv:${hash1}` })
+  assert.deepEqual(fig1.in_film, [{ who: 'c1', toggles: { 'livliv:glasses': true, 'livliv:hat_red': true, 'livliv:hat_blue': false }, feel: { turn: 0.8, nod: 1, hair: 1.5, breath: 1, gaze: 1 } }])
+  assert.deepEqual(fig1.toggles.map((o: { id: string, on: boolean }) => [o.id, o.on]), [['livliv:glasses', false], ['livliv:hat_red', true], ['livliv:hat_blue', false]], 'as her file has them')
+  const fig2 = await did('get_figure', { figure: `livliv:${hash2}` })
+  assert.deepEqual(fig2.in_film, [{ who: 'c2', toggles: { 'livliv:glasses': false, 'livliv:hat_red': false, 'livliv:hat_blue': true }, feel: { turn: 1, nod: 1, hair: 1, breath: 0.5, gaze: 1 } }])
+
+  // Switching a radio toggle group back and forth (`hat_blue` -> `hat_red` -> `hat_blue`) must clear sibling peers via nextToggles!
+  await did('edit_timeline', await edit({ do: 'cast', who: 'c2', set: { livliv: { toggles: { hat_red: true } } } }))
+  assert.deepEqual((await did('get_figure', { figure: `livliv:${hash2}` })).in_film[0].toggles, { 'livliv:glasses': false, 'livliv:hat_red': true, 'livliv:hat_blue': false })
+  await did('edit_timeline', await edit({ do: 'cast', who: 'c2', set: { livliv: { toggles: { 'livliv:hat_blue': true } } } }))
+  assert.deepEqual((await did('get_figure', { figure: `livliv:${hash2}` })).in_film[0].toggles, { 'livliv:glasses': false, 'livliv:hat_red': false, 'livliv:hat_blue': true })
+
+  // Two of the same one: each is told of.
+  bench.perform([{ do: 'join', id: 'c3', figure: { key: `livliv:${hash1}`, package: hash1, name: 'Nana', kind: 'livliv', livliv: { feel: { nod: 2 } } }, stand: { x: 0.2, y: 1, size: 0.9 } }], 'join', { by: HAND })
+  assert.deepEqual((await did('get_figure', { figure: `livliv:${hash1}` })).in_film.map(({ who, toggles, feel }: any) => [who, toggles['livliv:glasses'], feel.nod]), [['c1', true, 1], ['c3', false, 2]])
+
+  // Whole-batch refusals: missing own face, unknown toggle, unknown film livliv toggle, out-of-range feel, cast livliv on c1!
+  const countBefore = bench.film!.segments.length
+  const badOwn = await failed('edit_timeline', await edit(
+    { do: 'add', segment: { ...nod, start: 6 } },
+    { do: 'add', segment: { row: 'her', part: 'face', kind: 'livliv:nope', start: 5, duration: 1 } },
+  ))
+  assert.match(badOwn.how, /not one of this figure’s own faces.*livliv:smile.*livliv:x_blush.*Nothing was done/)
+  assert.equal(bench.film!.segments.length, countBefore)
+
+  const badToggle = await failed('edit_timeline', await edit(
+    { do: 'add', segment: { ...nod, start: 6 } },
+    { do: 'add', segment: { row: 'her', part: 'toggle', kind: 'livliv:wings', start: 5, duration: 1, amount: 1 } },
+  ))
+  assert.match(badToggle.how, /toggle livliv:wings.*livliv:glasses.*livliv:hat_red.*Nothing was done/)
+  assert.equal(bench.film!.segments.length, countBefore)
+
+  const badFilmToggle = await failed('edit_timeline', await edit(
+    { do: 'add', segment: { ...nod, start: 6 } },
+    { do: 'film', set: { livliv: { toggles: { fake_hat: true } } } },
+  ))
+  assert.match(badFilmToggle.how, /Unknown toggle fake_hat.*livliv:glasses.*livliv:hat_red.*Nothing was done/)
+  assert.equal(bench.film!.segments.length, countBefore)
+
+  const badFeel = await failed('edit_timeline', await edit(
+    { do: 'film', set: { livliv: { feel: { hair: 3 } } } },
+  ))
+  assert.equal(badFeel.code, 'bad_value')
+  assert.match(badFeel.how, /at most 2/)
+
+  const badCastC1 = await failed('edit_timeline', await edit(
+    { do: 'cast', who: 'c1', set: { livliv: { feel: { hair: 1.2 } } } },
+  ))
+  assert.match(badCastC1.how, /livliv of c1 is set with film/)
+
+  // Non-LivLiv figure rejects livliv settings and toggle segments.
+  await did('open_project', { new: 'Mira Film', figure: 'mira' })
+  bench.put({ her: { package: bench.film!.figure!.package, gestures: { L: [], R: [] }, looks: [], lifts: [], acts: [], controls: ['turn'], without: [], run: { size: { width: 10, height: 10 }, face: null, leans: {}, roles: [] }, make: async () => { throw new Error('no page') }, leave: () => {} } as never, loading: false })
+  assert.match((await failed('edit_timeline', await edit({ do: 'film', set: { livliv: { feel: { hair: 1.2 } } } }))).how, /LivLiv character only/)
+  assert.match((await failed('edit_timeline', await edit({ do: 'add', segment: { row: 'her', part: 'toggle', kind: 'livliv:glasses', start: 0, duration: 1, amount: 1 } }))).how, /not available on this figure/)
+  assert.equal((await did('get_figure')).kinds.toggle, undefined)
 })

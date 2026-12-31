@@ -107,6 +107,7 @@ import { SettingsSheet } from './SettingsSheet'
 import type { Account } from './account'
 import { GenerationSheet } from './generation/GenerationSheet'
 import { words as generationCopy } from './generation/words'
+import type { LivLivAccount } from './livlivAccount'
 import type { Updates } from './updates'
 import { atWork, uncut } from './updates'
 import { drawFigure } from './still'
@@ -207,12 +208,15 @@ const NONE_UP: { hand: ReturnType<typeof handsOf>[number], by: typeof NO_REACH }
 /** The figure's workspace. */
 interface Asking { going: boolean, /** Why what the service drew last came to nothing. */ wrong?: string, /** By which words what is on her was drawn. */ words?: string, end: (answered: Answer | { held: string[] }) => void }
 
-export function App({ host, desk, updates, account, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onFigures, onKnown, handed, onFilmProject }: {
+export function App({ host, desk, updates, account, livlivAccount, onConnectLivLiv, shown: onScreen, covered, settings, switcher, agents, onConnect, onSettings, onFigures, onKnown, handed, onFilmProject }: {
   host: StudioHost
   /** Where an AI finds the figure that is open. */
   desk: FigureDesk
   updates: Updates
   account: Account
+  /** Null while LivLiv does not take this app. */
+  livlivAccount: LivLivAccount | null
+  onConnectLivLiv: () => void
   /** Not when the other workspace is: it stays as it is, and does not listen. */
   shown: boolean
   /** Something lies over the window. */
@@ -2384,7 +2388,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
           dirty={dirty}
           onSave={async () => (await save())?.shown ?? null}
           onProject={writeProject}
-          onExported={(path, savedFirst) => setMessages(messages => [...(savedFirst ? messages : []), { text: copy.exported(path), good: true, stays: true }])}
+          onExported={(path, savedFirst, left = []) => setMessages(messages => [...(savedFirst ? messages : []), { text: `${copy.exported(path)}${left.length > 0 ? copy.exportLivLivLeft(left) : ''}`, good: true, stays: true }])}
           onError={(error, savedFirst) => {
             if (!savedFirst) return fail(error)
             const said = { text: copy.failed(error instanceof Error ? error.message : String(error)), bad: true }
@@ -2397,7 +2401,7 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
     {/* Beside the workspace, not in it: it opens over the other one too. */}
     {(sheet === 'generation' || sheet === 'library') && <GenerationSheet library={sheet === 'library'} host={host} account={account} onClose={() => setSheet(null)}
       onNewer={() => void updates.look(true)} onReceived={figure => { setSheet(null); received(figure) }} />}
-    {settings && <SettingsSheet account={account} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} onLibrary={() => { onSettings(false); setSheet('library') }} />}
+    {settings && <SettingsSheet account={account} livlivAccount={livlivAccount} onConnectLivLiv={onConnectLivLiv} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} onLibrary={() => { onSettings(false); setSheet('library') }} />}
     </>
   )
 }

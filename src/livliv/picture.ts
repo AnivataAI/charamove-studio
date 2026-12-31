@@ -224,6 +224,42 @@ export function carriedUnder(under: Placed, over: Placed, reach: number): Placed
   return out
 }
 
+/** `picture` within `box` of the canvas, coming in softly over `edge` pixels at its sides. */
+export function softly(picture: Placed, box: readonly [number, number, number, number], edge: number): Placed {
+  const cut = cutTo(picture, box)
+  return faded(cut, (x, y) => Math.min(1, (x + cut.x - box[0]) / edge, (box[2] - x - cut.x) / edge, (y + cut.y - box[1]) / edge, (box[3] - y - cut.y) / edge))
+}
+
+/** Drawn `width` by `height`. Mixed as it is seen, so that what is not drawn leaves no colour at an edge. */
+export function resized(picture: Picture, width: number, height: number): Picture {
+  if (picture.width === width && picture.height === height) return picture
+  const { data } = picture
+  const out = blank(width, height)
+  /** The two pixels nearest to `at`, and how far it is on the way to the second. */
+  const near = (at: number, from: number, to: number): [number, number, number] => {
+    const place = Math.min(from - 1, Math.max(0, (at + 0.5) * from / to - 0.5))
+    const first = Math.floor(place)
+    return [first, Math.min(from - 1, first + 1), place - first]
+  }
+  for (let y = 0; y < height; y += 1) {
+    const [top, bottom, down] = near(y, picture.height, height)
+    for (let x = 0; x < width; x += 1) {
+      const [left, right, along] = near(x, picture.width, width)
+      const to = (y * width + x) * 4
+      const sum = [0, 0, 0, 0]
+      for (const [row, column, share] of [[top, left, (1 - along) * (1 - down)], [top, right, along * (1 - down)], [bottom, left, (1 - along) * down], [bottom, right, along * down]] as const) {
+        const from = (row * picture.width + column) * 4
+        const seen = share * data[from + 3]
+        for (let channel = 0; channel < 3; channel += 1) sum[channel] += seen * data[from + channel]
+        sum[3] += seen
+      }
+      if (sum[3] > 0) for (let channel = 0; channel < 3; channel += 1) out.data[to + channel] = sum[channel] / sum[3]
+      out.data[to + 3] = sum[3]
+    }
+  }
+  return out
+}
+
 /** Two pictures on one, `over` on `under`, as large as both. */
 export function joined(under: Placed, over: Placed): Placed {
   const x = Math.min(under.x, over.x)

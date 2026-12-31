@@ -10,20 +10,26 @@ import type { AgentAnswer, AgentCall, Figure, StudioHost } from '../host.ts'
 import { firstPlace, usualOf } from './changing.ts'
 import { TEXT_SIZE } from './texts.ts'
 import { current } from '../host.ts'
-import type { Bench } from './bench.ts'
+import type { LivLivAccount } from '../livlivAccount.ts'
+import type { LivLivShelf } from '../livlivShelf.ts'
+import type { ToggleSlot, TogglesAndFeel } from '../livliv/toggles.ts'
+import type { Bench, Her } from './bench.ts'
 import type { Step } from './commands.ts'
 import type { Captions, Film, Lettering, Part, Plan, PlanPart, Row, Segment, Words } from './document.ts'
-import type { Lack } from './figureRun.ts'
+import type { Can, Lack, Why } from './figureRun.ts'
+import { lackedBy, whyNot } from './figureRun.ts'
 import { characterOf, kindOfFile, MAKERS, ownTo } from '../characters.ts'
-import { characterKey } from '../livliv/about.ts'
+import type { Shelf } from '../livliv/about.ts'
+import { characterKey, line } from '../livliv/about.ts'
 import { madeOf } from '../livliv/made.ts'
+import { faceName, FEELS, nameIn, nextToggles, ownId, ownKind, statesOf, tidyLivLiv } from '../livliv/toggles.ts'
 import { usual, usuals } from './adding.ts'
 import type { ControlName } from './motion.ts'
 import { CONTROLS } from './motion.ts'
 import { putIn } from './ownAction.ts'
 import { aimOf, framingsOf } from './camera.ts'
 import type { Who } from './cast.ts'
-import { everyone, filmOf, idOf, inOrder, lined, otherOf, showsOf, standsMost, whoOf } from './cast.ts'
+import { everyone, figureOf, filmOf, idOf, inOrder, lined, otherOf, showsOf, standsMost, whoOf } from './cast.ts'
 import { CAPTION_FADE, TOGETHER as BOTH_SEEN } from './captions.ts'
 import type { Passage } from './entrances.ts'
 import { PASSAGES, passageOf, passing } from './entrances.ts'
@@ -44,6 +50,8 @@ import type { Look, Painter } from './agentFigure.ts'
 import type { Asking, Exporting, Managing } from './agentLibrary.ts'
 import { newerBy } from '../project.ts'
 import { AgentLibrary, madeTold, MARKS, needsNewer } from './agentLibrary.ts'
+import { AgentLivLiv } from './agentLivLiv.ts'
+import { settledWithin } from '../breathe.ts'
 import { Looker } from './agentLook.ts'
 import type { Place, Writing } from './agentScenes.ts'
 import { AgentScenes, told as stoppedAs, type Seen } from './agentScenes.ts'
@@ -51,7 +59,7 @@ import { askable, isPart } from '../scenes/parts.ts'
 import { SceneStopped } from '../scenes/scenes.ts'
 import type { ReadyScene } from '../scenes/ready.ts'
 import { done, Refused, touchedBetween } from './commands.ts'
-import { endOf, idsOf, isArranged, isLaid, KINDS, LAID, laneOf, mediaOf, newId, usualBelow, wrongParts, usualCaptions } from './document.ts'
+import { endOf, idsOf, isArranged, isLaid, KINDS, LAID, laneOf, lightsLivLiv, mediaOf, newId, usualBelow, wrongParts, usualCaptions } from './document.ts'
 import { cutsOf, letteringFor, styleOf } from './lettering.ts'
 import { loops } from './loop.ts'
 import type { BeatFix } from './pulse.ts'
@@ -194,6 +202,15 @@ const REASONS: Record<string, [string, string]> = {
 /** Said of a film whose mouth's row does nothing on whoever is in it. */
 const muteOf = (her: { without: readonly Lack[] } | null) => (her?.without.includes('mouth') ? { mouth_not_seen: 'This character has no mouth that moves: the shapes are on the row, and do nothing on it. Tell the user.' } : {})
 const notFor = (without: readonly Lack[]) => `This character cannot do: ${without.map(part => (part === 'light' ? 'light and wind' : part)).join(', ')}.`
+const LIVLIV_LIGHT_OFF = 'This film has lighting for LivLiv characters turned off; ask the user to enable it in film settings.'
+/** Said of what does nothing on a character (whyNot), and what there is of it. */
+function whyNotTold(why: Why, can: Can | null): string {
+  const listed = (own: readonly { id: string }[] = []) => own.map(({ id }) => ownKind(id)).join(', ') || 'none'
+  if (why === 'unlit') return LIVLIV_LIGHT_OFF
+  if (why === 'no-face') return `A face that is not one of this figure’s own faces; there are ${listed(can?.own)}.`
+  if (why === 'no-toggle') return `A toggle that is not available on this figure; there are ${listed(can?.toggles)}.`
+  return notFor(can!.without)
+}
 
 /** A tool that changes or takes apart a figure has nothing to do with a character of others'; but one of LivLiv's can be made a figure of. */
 function refuseCharacter(tool: string, { figure, action }: Record<string, unknown>): void {
@@ -254,6 +271,7 @@ export class Agent {
   private readonly scenes: AgentScenes
   private readonly her: AgentFigure
   private readonly library: AgentLibrary
+  private readonly livliv: AgentLivLiv | null
   private jobs: Job[] = []
   private made = 0
 
@@ -265,11 +283,13 @@ export class Agent {
     /** Where the figure is that is open to be changed. */
     desk: FigureDesk | null = null,
     painter?: () => Promise<Painter>,
+    livliv: { account: LivLivAccount, shelf: LivLivShelf } | null = null,
   ) {
     this.looker = bench.looker
     bench.onExport = () => this.looker.leave()
     this.scenes = new AgentScenes(bench, this.looker)
     this.her = new AgentFigure(host, desk, painter)
+    this.livliv = livliv && new AgentLivLiv(bench, livliv.account, livliv.shelf)
     this.library = new AgentLibrary(host, this.her, () => this.host.figures())
   }
 
@@ -359,7 +379,14 @@ export class Agent {
       case 'edit_figure': return this.her.edit(args, by)
       case 'look_figure': return this.lookFigure(args)
       case 'export_figure': return this.exportFigure(args, by)
-      case 'manage_figure': return isCharacterFile(checked) ? this.bringCharacter(checked.path, by) : this.library.manage(args, by)
+      case 'manage_figure': {
+        if (checked.livliv !== undefined) {
+          if (checked.action !== 'bring_in') throw new NotDone('bad_value', 'livliv goes with action bring_in only.')
+          if (checked.path !== undefined) throw new NotDone('bad_value', 'Give path or livliv, not both.')
+          return this.bringLivLiv(checked.livliv as { shelf: Shelf, id: string }, by)
+        }
+        return isCharacterFile(checked) ? this.bringCharacter(checked.path, by) : this.library.manage(args, by)
+      }
       case 'ask_user': return this.library.ask(args, by)
       case 'save_figure': return this.her.save(args, by)
       case 'finish_remark': return this.finish(args, by)
@@ -399,8 +426,10 @@ export class Agent {
     const opened = this.her.shortly()
     const about = this.her.about(here)
     const unsavedOf = (figure: Figure) => (about.unsaved.has(figure.key) ? { unsaved: true } : {})
+    const livliv = await this.livliv?.list()
     const others = {
       ...about.told,
+      ...(livliv ? { livliv } : {}),
       ...(opened ? { figure_open: opened } : {}),
       films: films.slice(0, MOST_FILMS).map(({ id, name, action, lines }) => ({ id, source_name: name, ...(action ? { action } : {}), ...(lines ? { dialogue: true } : {}) })),
       ...(films.length > MOST_FILMS ? { films_left_out: films.length - MOST_FILMS } : {}),
@@ -427,7 +456,7 @@ export class Agent {
         rev,
         project: {
           id: film.id, source_name: film.name, ...(kept ? {} : { only_looked_at: true }), ...(film.action ? { action: { ...film.action, ...(film.action.lines ? {} : { frames: framesOf(film) }) } } : {}), seconds: film.seconds, frame: film.frame, stand: film.stand,
-          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...this.idle(film, undefined), ...(mouth.length > 0 ? muteOf(her) : {}) } : null,
+          figure: film.figure ? { key: film.figure.key, source_name: film.figure.name, version: film.figure.package, ...(film.figure.livliv ? { livliv: film.figure.livliv } : {}), ready: her !== null, ...(her ? {} : loading ? { loading: true } : { how: 'She could not be loaded. Put her in again with open_project.' }), ...(newer ? { newer_version: newer } : {}), ...this.idle(film, undefined), ...(mouth.length > 0 ? muteOf(her) : {}) } : null,
           ...(film.mouthShift ? { mouthShift: film.mouthShift } : {}), ...(film.mouthSize !== undefined ? { mouthSize: film.mouthSize } : {}), ...(film.fades ? { fades: film.fades } : {}), ...(film.draft ? { draft: film.draft } : {}), ...(film.captions ? { captions: film.captions } : {}), ...(film.lettering ? { lettering: film.lettering, ...designOf(film) } : {}), ...(film.noShots ? { no_shots: 'There are to be none: they were taken out, or a draft was made without. A draft makes none until shots is true.' } : {}),
           ...written,
           // The kinds of shots there are for her where she stands, and how many times nearer each is.
@@ -456,9 +485,16 @@ export class Agent {
 
   /** What `film` has for `who` that there is nothing for in them: put in for another figure, it stays, for when that one is back. */
   private idle(film: Film, who: Who): object {
-    const without = this.bench.member(who)?.without ?? []
-    const all = film.segments.filter(segment => segment.who === who && segment.part && without.includes(segment.part)).map(({ id }) => id)
-    return all.length === 0 ? {} : { does_not_do: all.slice(0, MOST_NOTES), does_not_do_how: `${all.length} segments of this film do nothing on ${film.others ? idOf(who) : 'her'}: ${notFor(without)} They stay, for another figure. Tell the user.` }
+    const her = this.bench.member(who)
+    /** What does nothing, by why. */
+    const idle = new Map<string, string[]>()
+    for (const segment of film.segments) {
+      const why = segment.who === who && segment.part ? whyNot(film, her, segment) : null
+      if (why) idle.set(whyNotTold(why, her), [...idle.get(whyNotTold(why, her)) ?? [], segment.id])
+    }
+    const all = [...idle.values()].flat()
+    if (all.length === 0) return {}
+    return { does_not_do: all.slice(0, MOST_NOTES), does_not_do_how: `${all.length} segments of this film do nothing on ${film.others ? idOf(who) : 'her'}: ${[...idle.keys()].join(' ')} They stay, for another figure. Tell the user.` }
   }
 
   private notesOn(film: Film, changed: readonly Segment[]): { notes?: string[] } {
@@ -480,7 +516,7 @@ export class Agent {
       const shows = showsOf(film, who)
       const mouth = own.segments.filter(({ row }) => row === 'mouth')
       return {
-        id: idOf(who), key: own.figure!.key, source_name: own.figure!.name, version: own.figure!.package, ready: her !== null, stand: own.stand,
+        id: idOf(who), key: own.figure!.key, source_name: own.figure!.name, version: own.figure!.package, ...(own.figure!.livliv ? { livliv: own.figure!.livliv } : {}), ready: her !== null, stand: own.stand,
         seen: shows.length === 0 ? 'all along' : shows.map(({ start, duration, stand, ...rest }) => ({ from: start, to: thousandths(start + duration), ...comesAndGoes(rest), ...(stand ? { stand, ...(her ? { shots: framingsOf({ ...own, stand }, her.run) } : {}) } : {}) })),
         voice: own.segments.some(({ kind, who: whose }) => kind === 'voice' && whose === who) ? 'their own' : own.segments.some(({ kind }) => kind === 'voice') ? 'goes by that of c1' : null,
         ...(own.draft ? { draft: own.draft } : {}), ...(who !== undefined && own.words && own.words !== film.words ? { source_words: own.words.text } : {}),
@@ -605,7 +641,7 @@ export class Agent {
         ...madeTold(playback),
         curves: curvesTold(controlsOf(playback as Playback)),
         roles: { of: askable((playback as unknown as Playback).layers.map(({ role }) => role as string)), how: 'What she is drawn of beside her face, for parts of a scene.' },
-        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture').map(part => [part, part === 'face' ? facesFor(looksOf(playback)) : bodyFor(part, liftsOf(playback).length > 0)])),
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => part !== 'gesture' && part !== 'toggle').map(part => [part, part === 'face' ? facesFor(looksOf(playback)) : bodyFor(part, liftsOf(playback).length > 0)])),
         rises_to: risesOf(playback as Playback),
         usual: { ...usuals(), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         ...told,
@@ -618,23 +654,42 @@ export class Agent {
 
   /** A character of others': what it can do in a film, and on what terms it is. */
   private async character(key: string): Promise<Done> {
-    const film = this.bench.film?.figure
+    const openFilm = this.bench.film
+    /** Each of it in the film that is open. */
+    const members = openFilm ? everyone(openFilm).map(who => ({ who, figure: figureOf(openFilm, who)! })).filter(({ figure }) => figure.key === key) : []
     const about = this.bench.state.characters.find(character => characterKey(character) === key)?.about
-    if (!about && film?.key !== key) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
+    if (!about && members.length === 0) throw new NotDone('not_found', `There is no figure ${key}. get_project lists them.`)
     const { kind } = characterOf(key)!
-    const { whole, faces, without } = await this.bench.characterCan(key)
-    const own = ownTo(kind)
+    const { whole, faces, own = [], toggles = [], without } = await this.bench.characterCan(key)
+    const kindOwn = ownTo(kind)
+    const kindsOf = (part: Part): readonly string[] => {
+      if (part === 'toggle') return toggles.map(({ id }) => ownKind(id))
+      if (part === 'face') return facesFor([...looksOf({}), ...faces.filter(isLook)])
+      return bodyFor(part, false, kindOwn.acts).filter(each => !lackedBy(without, part, each))
+    }
     return {
       data: {
-        key, source_name: about?.name ?? film?.name, [kind]: true, full_body: whole,
+        key, source_name: about?.name ?? members[0].figure.name, [kind]: true, full_body: whole,
         ...(about ? { source_author: about.author, source_license: about.license } : {}),
         gestures: { L: [], R: [], how: notFor(without) },
-        ...(kind === 'livliv' ? { faces_drawn: faces } : {}),
-        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, part === 'face' ? facesFor([...looksOf({}), ...faces.filter(isLook)]) : bodyFor(part, false, own.acts)])),
-        ...(own.acts.length > 0 ? { own_moves: ACTS_TOLD } : {}),
-        curves: curvesTold(own.controls),
+        ...(kind === 'livliv'
+          ? {
+              faces_drawn: faces,
+              own_faces: own.map(({ id, labels }) => ({ id: ownKind(id), source_name: faceName(id, labels, 'en') })),
+              toggles: toggles.map(({ id, labels, group, defaultOn }) => ({ id: ownKind(id), source_name: nameIn(id, labels, 'en'), source_group: group ? line(group, 64) : null, on: defaultOn })),
+              ...(members.length > 0 ? { in_film: members.map(({ who, figure: { livliv } }) => ({
+                who: idOf(who),
+                toggles: Object.fromEntries(Object.entries(statesOf(toggles, livliv?.toggles)).map(([id, on]) => [ownKind(id), on])),
+                feel: Object.fromEntries(FEELS.map(name => [name, livliv?.feel?.[name] ?? 1])),
+              })) } : {}),
+              ...(openFilm && !lightsLivLiv(openFilm) ? { light_off_in_film: LIVLIV_LIGHT_OFF } : {}),
+            }
+          : {}),
+        kinds: Object.fromEntries((Object.keys(KINDS) as Part[]).filter(part => !without.includes(part)).map(part => [part, kindsOf(part)]).filter(([, kinds]) => kinds.length > 0)),
+        ...(kindOwn.acts.length > 0 ? { own_moves: ACTS_TOLD } : {}),
+        curves: curvesTold(kindOwn.controls),
         rises_to: AS_ANYONE,
-        usual: { ...usuals(own.acts.length > 0), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
+        usual: { ...usuals(kindOwn.acts.length > 0), caption: { fadeIn: CAPTION_FADE, fadeOut: CAPTION_FADE } },
         how: `A character of ${MAKERS[kind].name}’s, drawn by ${MAKERS[kind].name}’s own player: for films only, not for actions, and it cannot be changed here${kind === 'livliv' ? `; manage_figure with convert makes a figure of it that can.${about?.watermark.kind === 'other' ? MARKS.other : ' The mark its file asks for is on the picture.'} Tell the user its author and terms (source_license) before the film is shown to others.` : '. Its file does not say who made it or on what terms: tell the user to make sure of that before the film is shown to others.'}`,
       },
     }
@@ -645,6 +700,14 @@ export class Agent {
     if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
     refuseCut(by.signal)
     return this.character(characterKey(await this.bench.takeCharacter(path)))
+  }
+
+  /** One of LivLiv's shelves, brought here. */
+  private async bringLivLiv(asked: { shelf: Shelf, id: string }, by: By): Promise<Done> {
+    if (!this.livliv) throw new NotDone('cannot_do', 'LivLiv shelves are not available here.')
+    if (!(await this.bench.free(HELD))) throw new NotDone('busy', MOVING)
+    refuseCut(by.signal)
+    return this.character(characterKey(await this.livliv.bring(asked, by.signal)))
   }
 
   private async lookFigure({ figure: key, ...asked }: Omit<Look, 'figure'> & { figure?: string }): Promise<Done> {
@@ -815,9 +878,11 @@ export class Agent {
       return set?.values && row ? { ...step, set: { ...set, values: this.scenes.lookedAt(set.values as never, film, row) } } : step
     })
     const { her } = this.bench.state
+    const toggles: Toggles = new Map()
+    for (const figure of everyone(film).map(who => figureOf(film, who)!)) toggles.set(figure.key, (await this.can(figure))?.toggles ?? [])
     const rated: (() => void)[] = []
     const written = (step: AskedStep, now: Film) => this.asWritten(step, now, her?.run.size, rated)
-    const asked = (film.action?.lines || steps.some(({ do: what, make_room: room, row, segment, set }) => TOGETHER.includes(what) || room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys || set?.look) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written, await this.actionsOf(steps, film)) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
+    const asked = (film.action?.lines || steps.some(({ do: what, make_room: room, row, segment, set }) => TOGETHER.includes(what) || room || row !== undefined || segment?.stand || ((set?.stand || set?.place || set?.keys || set?.look) && steps.length > 1)) || steps.filter(({ do: what }) => what === 'film' || what === 'cast' || what === 'leave').length > 1 ? stepsOf(steps, film, her?.run.size, written, await this.actionsOf(steps, film), toggles) : steps.map((step, index) => stepOf(written(step, film), index, film, her?.run.size, toggles))).map(step => (her && step.do === 'split' ? { ...step, her: her.run } : step))
     const after = done(film, asked, 'agent')
     const touched = touchedBetween(film, after)
     const now = new Map(after.segments.map(segment => [segment.id, segment]))
@@ -825,7 +890,8 @@ export class Agent {
     // Of many that are only elsewhere now it is enough to know how many.
     const were = new Map(film.segments.map(segment => [segment.id, segment]))
     const changed = steps.some(({ do: what }) => TOGETHER.includes(what)) && all.length > MOST_MOVED ? all.filter(segment => !isMoved(were.get(segment.id), segment)) : all
-    this.refuseGestures(changed, after, film)
+    await this.refuseGestures(changed, after, film)
+    await this.refuseLivLivToggles(steps, after)
     await this.scenes.refuseWrong(after, new Map(asked.flatMap((step, index): [string, Record<string, never>][] => (step.do === 'change' && step.set.values ? [[step.id, step.set.values as never]] : step.do === 'add' && step.segment.values ? [[changed.find(segment => segment.scene === step.segment.scene && segment.start === step.segment.start && !film.segments.some(({ id }) => id === segment.id))?.id ?? `steps[${index}]`, step.segment.values as never]] : []))))
     if (dry_run) {
       store.refuseSteps(asked, after)
@@ -842,7 +908,7 @@ export class Agent {
         changed: changed.map(this.plainIn(after)),
         ...(changed.length < all.length ? { moved: all.length - changed.length, moved_how: 'So many others begin at another time now, and are as they were: get_project tells when.' } : {}),
         removed: touched.filter(id => !id.startsWith('film.') && !now.has(id)),
-        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, mouthSize: after.mouthSize, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.fades ? { fades: after.fades } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
+        ...(touched.some(id => id.startsWith('film.')) ? { film: { source_name: after.name, ...(after.action ? { action: after.action } : {}), seconds: after.seconds, frame: after.frame, stand: after.stand, ...(after.figure?.livliv ? { livliv: after.figure.livliv } : {}), ...(after.others ? { cast: this.cast(after), drawn_from_back_to_front: inOrder(after).map(idOf) } : {}), mouthShift: after.mouthShift, mouthSize: after.mouthSize, ...(after.captions ? { captions: after.captions } : {}), ...(after.lettering ? { lettering: after.lettering, ...designOf(after) } : {}), ...(after.fades ? { fades: after.fades } : {}), ...(after.action ? await this.written(after) : {}) } } : {}),
         ...(touched.includes('film.beats') ? musicOf(after) : {}),
         ...this.notesOn(after, changed),
       },
@@ -928,16 +994,26 @@ export class Agent {
     return all
   }
 
+  /** `figure` as it is loaded for the film that is open, wherever it stands: it may have taken another's place. */
+  private loaded(figure: Film['figure'] | undefined): Her | null {
+    return everyone(this.bench.film!).map(who => this.bench.member(who)).find(her => her && her.package === figure?.package) ?? null
+  }
+
+  /** What `figure` can do in a film; null when that cannot be told. */
+  private async can(figure: Film['figure'] | undefined): Promise<Can | null> {
+    return figure?.kind === 'livliv' ? this.bench.characterCan(figure.key).catch(() => null) : this.loaded(figure)
+  }
+
   /** A gesture or a look she was not drawn with would do nothing, nor would light on one it cannot fall on. */
-  private refuseGestures(segments: readonly Segment[], film: Film, was?: Film) {
-    // One may have taken another's place in `film`.
-    const all = everyone(this.bench.film!).flatMap(who => this.bench.member(who) ?? [])
-    for (const { id, row, start, part, kind, side = kind === 'beat' ? 'R' : 'both', who, values } of segments) {
-      const figure = who === undefined ? film.figure : otherOf(film, who)?.figure
-      const her = all.find(each => each.package === figure?.package)
+  private async refuseGestures(segments: readonly Segment[], film: Film, was?: Film) {
+    for (const segment of segments) {
+      const { id, row, start, part, kind, side = kind === 'beat' ? 'R' : 'both', who, values } = segment
+      const figure = figureOf(film, who)
+      const her = this.loaded(figure)
+      const can = await this.can(figure)
+      const why = whyNot(film, can, segment)
+      if (why) throw new NotDone('cannot_do', `The ${part ?? row} ${kind} at ${start} s: ${whyNotTold(why, can)} Nothing was done.`)
       if (!her) continue
-      const lack = part ?? (row === 'mouth' ? row : undefined)
-      if (lack && her.without.includes(lack)) throw new NotDone('cannot_do', `The ${lack} ${kind} at ${start} s: ${notFor(her.without)} Nothing was done.`)
       if (part === 'face' && isLook(kind) && !her.looks.includes(kind)) throw new NotDone('cannot_do', `The face ${kind} at ${start} s was not drawn for this figure. Drawn: ${her.looks.join(', ')}. Nothing was done.`)
       if (kind === 'beat' && !(side === 'both' ? her.lifts.length === 2 : her.lifts.includes(side))) throw new NotDone('cannot_do', `The beat at ${start} s: ${her.lifts.length === 0 ? 'the arms of this figure hang, and go only with its body. A small nod, a shrug or a lean does instead' : `only the hand ${her.lifts[0]} of this figure comes up by itself`}. Nothing was done.`)
       if (isAct(kind) && !her.acts.includes(kind)) throw new NotDone('cannot_do', `The ${kind} at ${start} s is a move of LivLiv’s own player: only a LivLiv character drawn by it does it. get_figure has what this figure does. Nothing was done.`)
@@ -946,6 +1022,19 @@ export class Agent {
       const still = Object.keys(values ?? {}).filter(name => !her.controls.includes(name as ControlName) && !had.some(each => name in (each.values ?? {})))
       if (kind === 'curves' && still.length > 0) throw new NotDone('cannot_do', `The curves at ${start} s: ${still.join(', ')} would move nothing of this figure. There are ${her.controls.join(', ')}. Nothing was done.`)
       if (part === 'gesture' && !canGesture(her.gestures, kind as never, side)) throw new NotDone('cannot_do', `The gesture ${kind} at ${start} s: it was not drawn for ${side === 'both' ? 'both hands' : `the hand ${side}`}. Drawn: L ${her.gestures.L.join(', ') || 'none'}; R ${her.gestures.R.join(', ') || 'none'}. Nothing was done.`)
+    }
+  }
+
+  /** What is set of a character's toggles for the whole film must be of those it has. */
+  private async refuseLivLivToggles(steps: readonly AskedStep[], film: Film) {
+    for (const step of steps) {
+      if (step.do !== 'film' && step.do !== 'cast') continue
+      const { toggles } = (step.set?.livliv ?? {}) as TogglesAndFeel
+      const can = toggles && await this.can(figureOf(film, step.do === 'cast' ? whoOf(step.who) : undefined))
+      if (!can) continue
+      const known = (can.toggles ?? []).map(({ id }) => ownKind(id))
+      const missing = Object.keys(toggles).filter(id => !known.includes(id) && !known.includes(ownKind(id)))
+      if (missing.length > 0) throw new NotDone('cannot_do', `Unknown toggle ${missing.join(', ')} for this figure. Available: ${known.join(', ') || 'none'}. Nothing was done.`)
     }
   }
 
@@ -1184,8 +1273,11 @@ const taken = <T extends object>(look: T): T => Object.fromEntries(Object.entrie
 /** Where a text is to begin with. */
 const FIRST_TEXT: Placed = { x: 0.5, y: 0.5, size: TEXT_SIZE }
 
+/** The toggles of those in the film, by their figures' keys. */
+type Toggles = Map<string, readonly ToggleSlot[]>
+
 /** A step as the bench does it, of what an AI gave. */
-function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.frame): Step {
+function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.frame, toggles: Toggles = new Map()): Step {
   const need = <T>(value: T | undefined, name: string): T => {
     if (value === undefined) throw new Refused(index, `${name} is needed to ${step.do}`)
     return value
@@ -1232,17 +1324,35 @@ function stepOf(step: AskedStep, index: number, film: Film, canvas: Size = film.
     case 'leave': return { do: 'leave', who: whoOf(need(step.who, 'who')) }
     case 'cast': {
       const who = whoOf(need(step.who, 'who'))
-      const { stand, step: way } = only(need(step.set, 'set'), ['stand', 'step'], index) as { stand?: Partial<Film['stand']>, step?: string }
+      const { stand, step: way, livliv } = only(need(step.set, 'set'), ['stand', 'step', 'livliv'], index) as { stand?: Partial<Film['stand']>, step?: string, livliv?: TogglesAndFeel }
       if (stand && who === undefined) throw new Refused(index, 'where c1 stands is set with film')
+      if (livliv !== undefined && who === undefined) throw new Refused(index, 'livliv of c1 is set with film')
       const own = who === undefined ? undefined : otherOf(film, who)
       if (who !== undefined && !own) throw new Refused(index, `there is no figure ${who}`)
-      return { do: 'cast', who, set: { ...(stand ? { stand: { ...own!.stand, ...stand } } : {}), ...(way === undefined ? {} : { step: way === 'forward' ? 1 : -1 }) } }
+      const figure = livliv && withLivLiv(own!.figure, livliv, toggles, index)
+      return { do: 'cast', who, set: { ...(stand ? { stand: { ...own!.stand, ...stand } } : {}), ...(figure ? { figure } : {}), ...(way === undefined ? {} : { step: way === 'forward' ? 1 : -1 }) } }
     }
     default: {
-      const { frame, stand, action, captions, lettering, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'mouthSize', 'action', 'captions', 'lettering', 'fades'], index) as Partial<Film>
-      return { do: 'film', set: { ...set, ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? usualCaptions(film.frame)[name as keyof Captions] : name === 'below' && value !== null && typeof value === 'object' ? (Object.keys(value).length > 0 ? { ...usualBelow, ...film.captions?.below, ...value } : undefined) : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
+      const { frame, stand, action, captions, lettering, livliv, ...set } = only(need(step.set, 'set'), ['name', 'seconds', 'frame', 'stand', 'mouthShift', 'mouthSize', 'action', 'captions', 'lettering', 'fades', 'livliv'], index) as Partial<Film> & { livliv?: TogglesAndFeel }
+      const figure = livliv && withLivLiv(film.figure, livliv, toggles, index)
+      return { do: 'film', set: { ...set, ...(figure ? { figure } : {}), ...(frame ? { frame: { ...film.frame, ...shaped(frame, film, canvas) } } : {}), ...(stand ? { stand: { ...film.stand, ...stand } } : {}), ...(captions ? { captions: Object.fromEntries(Object.entries(captions).map(([name, value]) => [name, value === '' ? usualCaptions(film.frame)[name as keyof Captions] : name === 'below' && value !== null && typeof value === 'object' ? (Object.keys(value).length > 0 ? { ...usualBelow, ...film.captions?.below, ...value } : undefined) : value])) } : {}), ...(lettering ? { lettering: letteringAsked(lettering) } : {}), ...(action ? { action: film.action && { ...film.action, ...action, ...(action.lines && film.action.lines ? { lines: { ...film.action.lines, ...action.lines, readings: corrected(film.action.lines.readings, action.lines.readings) } } : {}) } } : {}) } }
     }
   }
+}
+
+/** `figure` with what is asked of its toggles and its feel: none of either is as its file has it, and so is a feel of 1. */
+function withLivLiv(figure: Film['figure'], { toggles: named, feel }: TogglesAndFeel, known: Toggles, index: number): NonNullable<Film['figure']> {
+  if (figure?.kind !== 'livliv') throw new Refused(index, 'livliv settings are for a LivLiv character only')
+  // Named as a segment's kind is, or as in the film.
+  const toggles = named && Object.fromEntries(Object.entries(named).map(([id, on]) => [ownId(id) ?? id, on]))
+  const { livliv: had } = figure
+  const slots = known.get(figure.key) ?? []
+  const isNone = (asked: object) => Object.keys(asked).length === 0
+  const livliv = tidyLivLiv({
+    toggles: !toggles ? had?.toggles : isNone(toggles) ? undefined : slots.length > 0 ? nextToggles(slots, had?.toggles, toggles) : { ...had?.toggles, ...toggles },
+    feel: !feel ? had?.feel : isNone(feel) ? undefined : Object.fromEntries(Object.entries({ ...had?.feel, ...feel }).filter(([, much]) => much !== 1)),
+  })
+  return { ...figure, livliv }
 }
 
 type Size = { width: number, height: number }
@@ -1265,7 +1375,7 @@ const NO_CAPTIONS = 'None were made: there are no words, or none of them were he
  * and what comes after closes up; a whole row is taken out; what is beside one that is put in, moved or taken out
  * makes room, or closes up.
  */
-function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefined, written: (step: AskedStep, now: Film) => AskedStep, /** The user's own actions that are asked for, by their ids. */ actions: ReadonlyMap<string, Film>): Step[] {
+function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefined, written: (step: AskedStep, now: Film) => AskedStep, /** The user's own actions that are asked for, by their ids. */ actions: ReadonlyMap<string, Film>, toggles: Toggles): Step[] {
   let now = film
   /** Every id there was: what is made here is named here, for it to be the same one when all are done as one. */
   const used = idsOf(film)
@@ -1301,7 +1411,7 @@ function stepsOf(steps: readonly AskedStep[], film: Film, canvas: Size | undefin
       now = done(now, all, 'agent')
       return all
     }
-    let own = stepOf(written(step, now), index, now, canvas)
+    let own = stepOf(written(step, now), index, now, canvas, toggles)
     if (own.do === 'add') own = { ...own, segment: { ...own.segment, id: name() } }
     if (own.do === 'split') own = { ...own, as: name() }
     const of = 'id' in own ? own.id : undefined
@@ -1505,13 +1615,6 @@ function refusal(error: unknown, cancelled = false): AgentAnswer {
   if (known) return { ok: false, code: known[0], how: known[1] }
   console.error(error)
   return { ok: false, code: 'failed', how: `It could not be done (${text.slice(0, 200)}).` }
-}
-
-async function settledWithin(going: Promise<unknown>, within: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const settled = await Promise.race([going.then(() => true), new Promise<false>(resolve => { timer = setTimeout(resolve, within, false) })])
-  clearTimeout(timer)
-  return settled
 }
 
 /** What the user has chosen: the one, or the first of several and how many they are. */

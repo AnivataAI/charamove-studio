@@ -250,10 +250,10 @@ It must ask you before it deletes a figure or uses a paid image service. It cann
 
 | | LivLiv (`.livliv`) | Catchlight (`.clm`) |
 | --- | --- | --- |
-| In films | Yes, drawn by LivLiv's player, with its own moves, without gestures or light | Yes, drawn by Catchlight's player, with the movements the file provides |
+| In films | Yes, drawn by LivLiv's player, with its own moves and light, without gestures | Yes, drawn by Catchlight's player, with the movements the file provides |
 | In actions and dialogue | After conversion | No |
-| Editing | After conversion | No |
+| Editing | Its feel, what it wears and its layers under **LivLiv Adjust**, which is there once a LivLiv character is; everything else after conversion | No |
 
-**Open › Convert character from another platform…** turns a LivLiv character into a figure. Head turns, blinks, mouth shapes and the laughing, angry, sad and shy faces keep the original drawings. Other expressions are approximate or missing, clothes share one layer with the skin, and nothing swings by itself, hair included. The app lists what is missing after converting.
+**Open › Convert character from another platform…** turns a LivLiv character into a figure. Head turns, blinks, mouth shapes and the laughing, angry, sad and shy faces keep the original drawings. Other expressions are approximate or missing, clothes share one layer with the skin, and hair does not swing by itself. Ornaments and a skirt that are layers of their own still swing. The app lists what is missing after converting.
 
 The character's author, licence and watermark stay with the converted figure. The watermark is drawn on films, pictures and frames. If the app cannot draw a watermark, it tells you, and you must add it yourself before publishing. The terms are shown under **Source** and when you export the figure.

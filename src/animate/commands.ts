@@ -2,7 +2,7 @@
 // steps, a batch of them is done whole or not at all, and is one step to undo.
 
 import type { Drawn } from './camera.ts'
-import type { Captions, Curve, Fades, Film, Lettering, Media, Other, Plan, Scene, Segment, Source, Words } from './document.ts'
+import type { Captions, Curve, Fades, Fall, Film, Lettering, Media, Other, Plan, Scene, Segment, Source, Words } from './document.ts'
 import type { BeatFix } from './pulse.ts'
 import type { Recording } from './recording.ts'
 import { comesIn, halvesOf } from './camera.ts'
@@ -13,7 +13,8 @@ import { notOfPlace, tidyChanges } from './changing.ts'
 import { tidyCovers } from './covers.ts'
 import { cutsIn, cutsOut } from './cuts.ts'
 import { passing } from './entrances.ts'
-import { captionsSince, CAST_SINCE, COVERS_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, mayShift, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, turnsSince, firstCaptions, usualCaptions, usualLettering, versionFor, wordsSince, wrongAction, wrongCaptions, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand, tidyFades, wrongFades } from './document.ts'
+import { captionsSince, CAST_SINCE, COVERS_SINCE, endOf, figureSince, FRAME_RATES, idsOf, intoAfter, isByFigures, isLaid, LETTERING_SINCE, LINES_SINCE, LONGEST, MOST_CAST, MOST_SCENES, MOST_SEGMENTS, MOUTH_SIZE_SINCE, MOUTH_SIZES, mayCut, mayJoin, mayShift, waves, mediaOf, mostOf, newId, partsWithin, PLAN_SINCE, sceneSince, SHORTEST, standSince, turnsSince, firstCaptions, usualCaptions, usualLettering, versionFor, wordsSince, wrongAction, wrongCaptions, wrongFalls, wrongFigureLivLiv, wrongLettering, wrongParts, wrongScene, wrongWith, wrongStand, tidyFades, wrongFades } from './document.ts'
+import { tidyLivLiv } from '../livliv/toggles.ts'
 import { mendable, mended } from './pulse.ts'
 import { wrongRecording } from './recording.ts'
 import { withoutTime, withTime } from './time.ts'
@@ -29,7 +30,7 @@ export type Step =
   /** Time put in, or taken out, and all that comes after goes with it (time.ts). */
   | { do: 'insert', at: number, seconds: number }
   | { do: 'excise', from: number, to: number }
-  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'mouthSize' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, fades?: Fades | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
+  | { do: 'film', set: Partial<Pick<Film, 'name' | 'seconds' | 'frame' | 'seed' | 'figure' | 'stand' | 'mouthShift' | 'mouthSize' | 'draft' | 'action' | 'noShots'>> & { words?: Words | null, fades?: Fades | null, falls?: readonly Fall[] | null, captions?: Partial<Captions>, lettering?: Partial<Lettering> | null } }
   /** Another figure is in it, and one leaves it with all they do; the first gives their place to the next. */
   | { do: 'join', /** Made up when left out. */ id?: string, figure: Other['figure'], stand: Film['stand'], seed?: number }
   | { do: 'leave', who?: string }
@@ -88,8 +89,8 @@ function tidied(segment: Segment): Segment {
     if (!next.keys) delete next.keys
   }
   if (next.peak !== undefined && next.peak > next.duration) next.peak = next.duration
-  // A light, and the wind, come and go by themselves: there is nothing to say of how.
-  if (next.part === 'light') for (const name of ['fadeIn', 'fadeOut', 'ease'] as const) delete next[name]
+  // A light, the wind, and a toggle have no fade or easing.
+  if (next.part === 'light' || next.part === 'toggle') for (const name of ['fadeIn', 'fadeOut', 'ease'] as const) delete next[name]
   // As usual is not said.
   if (isLaid(next.row)) {
     if (next.layer === 0) delete next.layer
@@ -122,6 +123,14 @@ const plainly = <T extends object>(all: T): T => Object.fromEntries(Object.entri
 /** Where one stands, without what is as usual of it. */
 function tidyStand({ angle, flip, ...stand }: Film['stand']): Film['stand'] {
   return { ...stand, ...(angle ? { angle } : {}), ...(flip ? { flip } : {}) }
+}
+
+/** A figure without empty `livliv` toggles/feel. */
+function tidyFigure<T extends Film['figure']>(figure: T): T {
+  if (!figure || figure.livliv === undefined) return figure
+  const livliv = tidyLivLiv(figure.livliv)
+  const { livliv: _, ...rest } = figure
+  return (livliv ? { ...rest, livliv } : rest) as T
 }
 
 /** `values` with `set` of them otherwise: null takes one back to how the scene itself says it. */
@@ -272,14 +281,16 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       const there = segment.shift ? { shift: undefined, via: undefined, fadeIn: undefined } : {}
       add({ ...rest, ...lineOf(segment), ...half(1), ...shots[1], ...there, start: step.at, duration: endOf(segment) - step.at, peak: undefined, locked: true, ...intoAfter(shots[1].keys ? { ...segment, keys: shots[1].keys } : segment, step.at - segment.start, next), id: step.as }, at, by)
     } else if (step.do === 'film') {
-      const { words, captions, lettering, fades, ...set } = step.set
+      const { words, captions, lettering, fades, falls, ...set } = step.set
       const was = next.seconds
       if (set.seconds !== undefined && !(set.seconds >= SHORTEST && set.seconds <= LONGEST)) throw new Refused(at, `seconds must be ${SHORTEST} to ${LONGEST}`)
       if (set.mouthShift !== undefined && !(Math.abs(set.mouthShift) <= 0.12)) throw new Refused(at, 'mouthShift must be −0.12 to 0.12 seconds')
       if (set.mouthSize !== undefined && !(set.mouthSize >= MOUTH_SIZES[0] && set.mouthSize <= MOUTH_SIZES[1])) throw new Refused(at, `mouthSize must be ${MOUTH_SIZES.join(' to ')}`)
       if (set.frame && !(set.frame.width % 2 === 0 && set.frame.height % 2 === 0 && set.frame.width >= 16 && set.frame.height >= 16 && set.frame.width <= 3840 && set.frame.height <= 3840 && FRAME_RATES.includes(set.frame.fps) && /^#[0-9a-f]{6}$/i.test(set.frame.background))) throw new Refused(at, `frame must be even sizes of 16 to 3840, ${FRAME_RATES.join(', ')} fps, and a #rrggbb background`)
-      const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft))
+      const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft)) || (set.figure && wrongFigureLivLiv(set.figure)) || (falls !== undefined && falls !== null && wrongFalls(falls))
       if (bad) throw new Refused(at, bad)
+      if (set.figure) set.figure = tidyFigure(set.figure)
+      if (falls !== undefined) next = { ...next, falls: falls && falls.length > 0 ? [...falls] : undefined }
       if (set.stand) {
         set.stand = tidyStand(set.stand)
         next = { ...next, version: Math.max(next.version, standSince(set.stand)) }
@@ -345,9 +356,10 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
       if ((next.others?.length ?? 0) + 1 >= MOST_CAST) throw new Refused(at, `a film has ${MOST_CAST} figures at most`)
       const id = step.id ?? newWho({ others: next.others, segments: segments.filter(segment => segment !== null) })
       if (everyone(next).some(who => idOf(who) === id)) throw new Refused(at, `there is a figure ${id} already`)
-      const bad = wrongStand(step.stand)
+      const bad = wrongStand(step.stand) || wrongFigureLivLiv(step.figure)
       if (bad) throw new Refused(at, bad)
-      next = { ...next, version: Math.max(next.version, CAST_SINCE, standSince(step.stand)), others: [...next.others ?? [], { id, figure: step.figure, stand: tidyStand(step.stand), seed: step.seed ?? next.seed + 1009 * Number(id.slice(1)) }], ...(next.order ? { order: [...next.order, id] } : {}) }
+      const figure = tidyFigure(step.figure)
+      next = { ...next, version: Math.max(next.version, CAST_SINCE, standSince(step.stand), figureSince(figure)), others: [...next.others ?? [], { id, figure, stand: tidyStand(step.stand), seed: step.seed ?? next.seed + 1009 * Number(id.slice(1)) }], ...(next.order ? { order: [...next.order, id] } : {}) }
     } else if (step.do === 'leave') {
       const who = whoOf(step.who)
       const { others = [] } = next
@@ -374,16 +386,18 @@ export function done(film: Film, steps: readonly Step[], by: Source): Film {
     } else if (step.do === 'cast') {
       const who = whoOf(step.who)
       const { step: by, ...set } = step.set
-      const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft))
+      const bad = (set.stand && wrongStand(set.stand)) || (set.draft && wrongDraft(set.draft)) || (set.figure && wrongFigureLivLiv(set.figure))
       if (bad) throw new Refused(at, bad)
       if (who !== undefined && !otherOf(next, who)) throw new Refused(at, `there is no figure ${who}`)
       if (who === undefined && Object.keys(set).length > 0) throw new Refused(at, 'what is of the first figure is set of the film')
       if (set.figure === null) throw new Refused(at, 'one is taken out with leave')
-      const { words, figure, ...rest } = set
+      const { words, figure: rawFigure, ...rest } = set
+      const figure = rawFigure ? tidyFigure(rawFigure) : undefined
       if (rest.stand) {
         rest.stand = tidyStand(rest.stand)
         next = { ...next, version: Math.max(next.version, standSince(rest.stand)) }
       }
+      if (figure) next = { ...next, version: Math.max(next.version, figureSince(figure)) }
       if (Object.keys(set).length > 0) next = { ...next, others: next.others!.map(other => (other.id === who ? { ...other, ...rest, ...(figure ? { figure } : {}), ...(words === undefined ? {} : { words: words ?? undefined }) } : other)) }
       if (words) next = { ...next, letters: 'heard' }
       if (by !== undefined && next.others) next = { ...next, order: moved(next, who, by) }

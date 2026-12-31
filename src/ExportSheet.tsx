@@ -6,6 +6,7 @@ import type { Doing, ExportTarget } from './exporting'
 import type { FrameChoice } from './frames'
 import type { Copying, StudioHost } from './host'
 import type { Held } from './looking'
+import type { ExportReport } from './livliv/exportLivLiv'
 import { FIGURE_FRAME_CLIPS } from '@charamove/player/workbench'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useRef, useState } from 'react'
@@ -19,7 +20,11 @@ import { isAtRest } from './looking'
 import { heldSaid } from './names'
 import { CharacterTerms } from './CharacterTerms'
 import { madeOf } from './livliv/made'
+import { whyNotLivLiv } from './livliv/rights'
 import { Sheet } from './Sheet'
+
+/** What a LivLiv character may be without, in the order it is said. */
+const PARTS = ['gestureArms', 'faces', 'drawing', 'standing', 'bodyTurn', 'edits'] as const
 
 export function ExportSheet({ host, name, target, held, version, editable, dirty, onSave, onProject, onExported, onError, onClose }: {
   host: StudioHost
@@ -37,12 +42,12 @@ export function ExportSheet({ host, name, target, held, version, editable, dirty
   onSave: () => Promise<ExportTarget | null>
   /** Writes her as a project into `dir`, with what is unsaved; gives where. */
   onProject: (dir: string, how: Copying) => Promise<string>
-  /** `savedFirst`: what saving said is kept beside it. */
-  onExported: (path: string, savedFirst: boolean) => void
+  /** `savedFirst`: what saving said is kept beside it; `left`: what of her is not in it, in words. */
+  onExported: (path: string, savedFirst: boolean, left?: string[]) => void
   onError: (error: unknown, savedFirst: boolean) => void
   onClose: () => void
 }) {
-  const [what, setWhat] = useState<'package' | 'project' | 'engine' | 'picture'>('package')
+  const [what, setWhat] = useState<'package' | 'project' | 'engine' | 'picture' | 'livliv'>('package')
   const [folder, setFolder] = useState(false)
   const [zip, setZip] = useState(false)
   const [withFrames, setWithFrames] = useState(false)
@@ -80,10 +85,17 @@ export function ExportSheet({ host, name, target, held, version, editable, dirty
       const exported = saveFirst ? await onSave() : target
       if (!exported) return onClose()
       if (!alive.current) return
-      const wanted = what === 'package' ? { what, folder } : what === 'picture' ? { what, held } : { what, zip, frames: withFrames ? frames : null }
+      let left: string[] = []
+      const wanted = what === 'package'
+        ? { what, folder }
+        : what === 'picture'
+          ? { what, held }
+          : what === 'livliv'
+            ? { what, onReport: ({ lost }: ExportReport) => { left = PARTS.flatMap(part => (lost[part] ? [copy.exportLivLivParts[part]] : [])) } }
+            : { what, zip, frames: withFrames ? frames : null }
       const path = await writeOut(host, exported, name, dir, wanted, { gone: () => !alive.current, onDoing: say })
       if (!alive.current) return
-      onExported(path, saveFirst)
+      onExported(path, saveFirst, left)
       onClose()
     } catch (error) {
       if ((error instanceof Error && error.message === CANCELLED) || !alive.current) return
@@ -96,10 +108,11 @@ export function ExportSheet({ host, name, target, held, version, editable, dirty
 
   const much = sizeOfFrames(FIGURE_FRAME_CLIPS, frames, canvasOf(target.playback))
   const made = madeOf(target.playback)
+  const refused = what === 'livliv' ? whyNotLivLiv(target.playback) : null
   /** What it was made on stays here. */
   const edited = dirty || target.playback.editBase !== undefined
   const { generation, format } = kindOf(target.manifest)
-  const nothing = what === 'engine' && withFrames && frames.groups.length === 0
+  const nothing = refused !== null || (what === 'engine' && withFrames && frames.groups.length === 0)
 
   if (doing !== null) {
     return (
@@ -116,8 +129,9 @@ export function ExportSheet({ host, name, target, held, version, editable, dirty
   return (
     <Sheet title={copy.exportTitle(name)} onClose={onClose} onEnter={nothing ? undefined : () => run(false)}>
       <div className="export-what">
-        <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'project', name: copy.exportProject }, { value: 'engine', name: copy.exportEngine }, { value: 'picture', name: copy.exportPicture }]} onPick={setWhat} />
-        <p className="hint">{what === 'package' ? (folder ? copy.exportPackageFolderHow : copy.exportPackageHow) : what === 'project' ? (editable ? copy.exportProjectHow : copy.exportProjectSeen) : what === 'engine' ? copy.exportEngineHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
+        <Segments name={copy.exportWhat} value={what} choices={[{ value: 'package', name: copy.exportPackage }, { value: 'project', name: copy.exportProject }, { value: 'engine', name: copy.exportEngine }, { value: 'livliv', name: copy.exportLivLiv }, { value: 'picture', name: copy.exportPicture }]} onPick={setWhat} />
+        <p className="hint">{what === 'package' ? (folder ? copy.exportPackageFolderHow : copy.exportPackageHow) : what === 'project' ? (editable ? copy.exportProjectHow : copy.exportProjectSeen) : what === 'engine' ? copy.exportEngineHow : what === 'livliv' ? copy.exportLivLivHow : copy.exportPictureHow(isAtRest(held) ? null : heldSaid(held))}</p>
+        {what === 'livliv' && refused && <p className="note" role="alert">{refused === 'livliv-market-locked' ? copy.exportLivLivMarket : copy.livliv.errors[refused]}</p>}
         {what === 'package' && (
           <Field name={copy.exportFormat}>
             <Segments name={copy.exportFormat} value={folder ? 'folder' : 'file'} choices={[{ value: 'file', name: copy.exportOneFile }, { value: 'folder', name: copy.exportFolder }]} onPick={value => setFolder(value === 'folder')} />
