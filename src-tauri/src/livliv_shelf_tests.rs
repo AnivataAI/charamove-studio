@@ -556,6 +556,7 @@ fn market_download_uses_unauthenticated_agent_for_signed_url_and_handles_missing
     let dl = rig.shelf.market_download(&rig.account, &rig.characters, "maple-2d", Some("rel_v2")).unwrap();
     assert_eq!(dl.rev.as_deref(), Some("rel_v2"));
     assert_eq!(rig.characters.bytes(&dl.hash).unwrap(), pkg_bytes);
+    assert_eq!(rig.characters.all_from_market().unwrap(), std::slice::from_ref(&dl.hash), "known before the page says what it is");
     assert!(rig.heard.lock().unwrap()[0].1.contains(&format!("authorization: bearer {}", TOKEN.to_lowercase())));
     let r2_reqs = r2_heard.lock().unwrap();
     assert_eq!(r2_reqs.len(), 1);

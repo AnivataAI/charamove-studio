@@ -17,8 +17,8 @@ import { Icon } from '../../Icon'
 import { Messages } from '../../Messages'
 import { useShortcuts } from '../../useShortcuts'
 import { readCharacter } from '../about'
-import { isMarket, rightsOf } from '../rights'
-import { inTurn } from '../take'
+import { rightsOf } from '../rights'
+import { inTurn, isHadOnMarket } from '../take'
 import { AdjustPanel } from './AdjustPanel'
 import { AdjustView } from './AdjustView'
 import { countOf, redone, settled, UNCHANGED, UNTOUCHED, undone } from './changes'
@@ -27,6 +27,7 @@ import { draftOf, hasDraftOf, keepDraft } from './drafts'
 import { openToAdjust, written } from './write'
 import './adjust.css'
 
+const ON_MARKET = { shelf: 'market', id: '' } as const
 /** A character that is open, and what is changed of it. Each stays as it is while another is looked at. */
 interface Work { opened: Opened, edited: Edited }
 
@@ -54,6 +55,14 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
     console.error(error)
     setMessages([{ text: wrongSaid(error) ?? copy.livliv.errors[String(error instanceof Error ? error.message : error)] ?? copy.failed(String(error instanceof Error ? error.message : error)), bad: true }])
   }, [])
+  const listed = useCallback(async () => {
+    const found = (await host.characters()).flatMap(each => readCharacter(each) ?? []).filter(({ kind }) => kind === undefined)
+    const had = await host.hadOnMarket()
+    setCharacters(found)
+    // One that is open may have been had on the Market since: what may be done with it goes by that, never the other way.
+    setWorks(works => new Map([...works].map(([hash, work]) => [hash, had.includes(hash) && !work.opened.rights.keep ? { ...work, opened: { ...work.opened, rights: rightsOf(work.opened.file.about, ON_MARKET) } } : work])))
+    return found
+  }, [host])
   /** One thing at a time; what goes wrong is said. */
   const during = async (work: () => Promise<void>) => {
     if (busy) return
@@ -62,22 +71,12 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
       await work()
     } catch (error) {
       wrong(error)
+      // It may be refused by what was not known yet when it was shown.
+      listed().catch(console.error)
     } finally {
       setBusy(false)
     }
   }
-
-  const listed = useCallback(async () => {
-    const found = (await host.characters()).flatMap(each => readCharacter(each) ?? []).filter(({ kind }) => kind === undefined)
-    setCharacters(found)
-    // One opened from its file may have been fetched from the Market since: what may be done with it goes by that. Never the
-    // other way: one that is not on this computer any more stays what it was.
-    setWorks(works => new Map([...works].map(([hash, work]) => {
-      const { from } = found.find(each => each.hash === hash) ?? {}
-      return [hash, isMarket(work.opened.file.about, from) && !work.opened.rights.keep ? { ...work, opened: { ...work.opened, from, rights: rightsOf(work.opened.file.about, from) } } : work]
-    })))
-    return found
-  }, [host])
   /** There is nothing to do before one is open: the first is opened, once. */
   const begun = useRef(false)
   const begin = useRef<(first: Character) => void>(undefined)
@@ -125,20 +124,11 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
   }, [chosen])
   useEffect(() => { if (chosen !== null && work) keepDraft(chosen, work.edited.now) }, [chosen, work])
 
-  /** Refuses what may not be done with the one that is open: it may have been fetched from the Market while this was. */
-  const allow = async (what: 'keep' | 'export') => {
-    const { opened: { file: { about }, rights } } = work!
-    const from = (await listed()).find(({ hash }) => hash === chosen)?.from
-    const refused = rights[what] ?? rightsOf(about, from)[what]
-    if (refused) throw new Error(refused)
-  }
-
   const save = () => during(async () => {
     const { opened, edited } = work!
     const bytes = await written(opened, edited.now, await host.version())
-    await allow('keep')
     // One of its own from here on: what LivLiv has under the other's name is not this.
-    const made = await kept(await host.importCharacterBytes(bytes), `${opened.file.about.name}.livliv`)
+    const made = await kept(await host.importCharacterBytes(bytes, chosen!), `${opened.file.about.name}.livliv`)
     keepDraft(chosen!, UNCHANGED)
     setWorks(works => new Map([...works].filter(([hash]) => hash !== chosen)))
     await show(made)
@@ -149,8 +139,7 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
     const dir = await open({ directory: true, title: copy.exportHint })
     if (typeof dir !== 'string') return
     const bytes = count > 0 ? await written(opened, edited.now, await host.version()) : opened.bytes
-    await allow('export')
-    const path = await host.exportLivLiv(dir, opened.file.about.name, bytes)
+    const path = await host.exportLivLiv(dir, opened.file.about.name, bytes, chosen)
     setMessages([{ text: copy.exported(path), good: true, stays: true }])
   })
   /** The picture at `path`, whole: a layer is as large as its picture, with what is clear about it. */
@@ -158,7 +147,12 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
     const { png, part, size } = await host.readPicture(path)
     const canvas = new OffscreenCanvas(size.width, size.height)
     canvas.getContext('2d')!.drawImage(await createImageBitmap(new Blob([png])), part.left, part.top)
-    return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+    const picture = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+    if (await isHadOnMarket(host, chosen!)) {
+      await listed()
+      throw new Error('livliv-market-locked')
+    }
+    return picture
   }
 
   const can = {

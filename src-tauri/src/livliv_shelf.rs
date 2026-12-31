@@ -216,7 +216,14 @@ impl LivLivShelf {
         let given = json_in(good(answer)?, ANSWER_MAX)?;
         let url = given["url"].as_str().and_then(|url| resolve_signed_url(account.home(), url)).ok_or("livliv-answer")?;
         let package = good(public(&self.public_downloader, &url)?)?;
-        take_in(characters, package, text(&given, "rev", valid_from_token))
+        let had = take_in(characters, package, text(&given, "rev", valid_from_token))?;
+        // Before anyone else is told it is here.
+        let mut from = json!({ "shelf": "market", "id": listing });
+        if let Some(rev) = had.rev.as_deref().or(rev) {
+            from["rev"] = rev.into();
+        }
+        characters.had_on_market(&had.hash, &from)?;
+        Ok(had)
     }
 
     /// Downloads a public curated sample `.livliv` package without authentication.

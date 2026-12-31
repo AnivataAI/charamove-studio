@@ -33,12 +33,12 @@ export function useLivLiv({ host, bench, account, shelf, filmId, onConnect, onRe
 }) {
   /** Who is being brought here, `<shelf>:<id>`: one at a time. */
   const [importing, setImporting] = useState<string | null>(null)
-  /** One who was brought here anew, until it is said whether the film takes her too. */
-  const [pendingReplace, setPendingReplace] = useState<Character | null>(null)
+  /** One who was brought here anew, until it is said whether the film takes her too; `isLeft`: by another account by now, or of another film. */
+  const [pending, setPending] = useState<{ character: Character, isLeft: () => boolean } | null>(null)
   /** The files of the Market's that a film was made with and that are not to be had any more: another version is offered. */
   const [fallbackMarket, setFallbackMarket] = useState<ReadonlySet<string>>(new Set())
   useSignIn(account)
-  useEffect(() => setPendingReplace(null), [filmId, account.session])
+  useEffect(() => setPending(null), [filmId, account.session])
   // What one account cannot have, another may.
   useEffect(() => setFallbackMarket(new Set()), [filmId, account.session])
 
@@ -58,21 +58,21 @@ export function useLivLiv({ host, bench, account, shelf, filmId, onConnect, onRe
     /** Asked for by one who is not signed in any more. */
     const isLeft = () => from !== 'sample' && account.session !== session
     if (!update) return void onReady(() => during(tag, async () => {
-      const character = await shelf.take(bench, from, item)
+      const ready = await bench.readyCharacter(await shelf.take(bench, from, item))
       if (isLeft()) throw new Error('livliv-account-ended')
-      return bench.readyCharacter(character)
+      return ready
     }), add)
+    const isGone = () => isLeft() || bench.film?.id !== film
     during(tag, async () => {
       const character = await shelf.take(bench, from, item)
-      if (isLeft() || bench.film?.id !== film) return
-      if (bench.olderOf(character).length > 0) setPendingReplace(character)
-    }).catch(onError)
+      if (!isGone() && bench.olderOf(character).length > 0) setPending({ character, isLeft: isGone })
+    }).catch((error: unknown) => { if (!isLeft()) onError(error) })
   }
 
   const onReplaceConfirm = () => {
-    if (!pendingReplace) return
-    setPendingReplace(null)
-    bench.replaceLivLiv(pendingReplace).catch(onError)
+    if (!pending) return
+    setPending(null)
+    bench.replaceLivLiv(pending.character, pending.isLeft).catch(onError)
   }
 
   /** `useAvailable`: the version there is, not the one the film was made with. */
@@ -88,7 +88,7 @@ export function useLivLiv({ host, bench, account, shelf, filmId, onConnect, onRe
       if (!useAvailable && character.hash !== hash) return offer()
       setFallbackMarket(had => new Set([...had].filter(each => each !== hash)))
       if (character.hash === hash) await bench.reloadMissing()
-      else await bench.replaceLivLiv(character)
+      else await bench.replaceLivLiv(character, isGone)
     }).catch((error: unknown) => {
       if (isGone()) return
       if (!useAvailable && codeOf(error) === 'livliv-rev-missing') offer()
@@ -100,12 +100,12 @@ export function useLivLiv({ host, bench, account, shelf, filmId, onConnect, onRe
     account,
     shelf,
     importing,
-    pendingReplace,
+    pendingReplace: pending?.character ?? null,
     fallbackMarket,
     onConnect,
     onImport,
     onReplaceConfirm,
-    onReplaceDismiss: () => setPendingReplace(null),
+    onReplaceDismiss: () => setPending(null),
     onDownloadMissing,
     onOpenMarket: (slug: string) => { host.livlivOpenMarket(slug).catch(onError) },
   }

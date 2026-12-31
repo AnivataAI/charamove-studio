@@ -82,6 +82,9 @@ const ASKED_THERE: Partial<Record<string, string>> = {
   'accent-blush': 'accentBlush',
 }
 
+/** The laugh there is of a character of LivLiv's, by when it is seen (./convert.ts). */
+const LAUGHS: Partial<Record<string, string>> = { 'eye-squeeze': 'eyeSqueeze', 'mouth-maniac': 'mouthManiac' }
+
 const SIDES = ['L', 'R'] as const
 /** The largest side a picture may have. */
 const LARGEST = 8192
@@ -177,12 +180,12 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
     const { role, fade = null, name } = layer
     if (spare.has(name)) continue
     const face = ofLivLiv ? FACE_OF_FADE.get(fade) : undefined
-    const laughs = ofLivLiv && (role === 'eye-squeeze' || role === 'mouth-maniac')
+    const laughs = ofLivLiv && LAUGHS[role] === fade
     if (GESTURES.has(role)) { gestures.push(layer); continue }
     // Hair drawn once more over such a face hides her own brows; there they go out by themselves.
-    if (face && role !== 'facedetail') continue
+    if (face && role === 'front-hair') continue
     // Any other that comes and goes is for a moment LivLiv has nothing for.
-    if (fade !== null && ASKED_THERE[role] !== fade && !face && !laughs) { others.push(layer); continue }
+    if (fade !== null && ASKED_THERE[role] !== fade && !(face && role === 'facedetail') && !laughs) { others.push(layer); continue }
     const cut = cutOf(atlas, layer, W, H)
     if (!cut) continue
     // An iris is cut by the white of its eye wherever it goes (addEye).

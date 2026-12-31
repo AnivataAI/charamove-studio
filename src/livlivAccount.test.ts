@@ -97,6 +97,46 @@ test('a refusal that comes while someone signs out does not leave the sign-out u
   assert.deepEqual([account.snapshot().busy, account.snapshot().known, account.session], [false, null, session + 1])
 })
 
+test('and where the sign-out fails, that refusal is not forgotten', async () => {
+  for (const isEnded of [true, false]) {
+    let fail = () => {}
+    const { account, rests } = madeAccount({ livlivAccountLeave: () => new Promise((_, reject) => { fail = () => reject('disk') }) })
+    const signing = account.signIn()
+    await settled()
+    rests[0].go()
+    await signing
+    const { session } = account
+    const leaving = account.leave()
+    if (isEnded) account.markEnded()
+    fail()
+    await leaving
+    assert.deepEqual([account.snapshot().busy, account.snapshot().known?.ended, account.session, account.snapshot().problem], [false, isEnded, session + Number(isEnded), 'disk'])
+  }
+})
+
+test('what comes once who asked for it has signed out is not kept, and what was here stays', async () => {
+  const [hash, about] = ['d'.repeat(64), { name: 'Maple', author: null, license: null, watermark: { kind: 'none' as const, center: true } }]
+  for (const here of [[], [{ hash, about }]] as Character[][]) {
+    const done: string[] = []
+    let come = () => {}
+    const host = {
+      ...shelves({}),
+      characters: async () => here,
+      characterBytes: async () => assert.fail('read'),
+      keepCharacter: async () => { done.push('keep') },
+      removeCharacter: async (hash: string) => { done.push(`remove ${hash[0]}`) },
+      livlivDownload: () => new Promise(resolve => { come = () => resolve({ hash, rev: 'r1' }) }),
+    } as unknown as StudioHost
+    const [bench, shelf] = [new Bench(host, () => {}), new LivLivShelf(host, () => assert.fail('ended'), () => {})]
+    const taking = shelf.take(bench, 'mine', ITEM_1)
+    await settled()
+    shelf.reset()
+    come()
+    await assert.rejects(taking, /livliv-account-ended/)
+    assert.deepEqual(done, here.length > 0 ? [] : ['remove d'])
+  }
+})
+
 test('LivLiv shelf paginates verbatim, handles null picture/package, revokes object URLs, and handles 401', async () => {
   const cursors: (string | null | undefined)[] = []
   const revoked: string[] = []

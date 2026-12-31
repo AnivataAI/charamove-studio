@@ -1,3 +1,4 @@
+import type { StudioHost } from '../host.ts'
 import type { Picture } from './picture.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -5,6 +6,7 @@ import { test } from 'node:test'
 import { inflateSync } from 'node:zlib'
 import { modelFiles, packageModelJson } from '@livliv-dev/player'
 import { readModel } from '@livliv-dev/player/runtime'
+import { writeOut } from '../exporting.ts'
 import { exportToLivLiv } from './exportLivLiv.ts'
 import { readLivLiv } from './read.ts'
 import { encodePng, findZipRoot, parseZip, patchZip, readZipEntry, writeZip, zipFileView } from './zip.ts'
@@ -225,6 +227,40 @@ test('what is seen for a moment only is not laid into her', async () => {
     assert.deepEqual(model.layers, plain.model.layers, `${role} ${fade}`)
     assert.equal(bytes.length, plain.bytes.length, `${role} ${fade}`)
     assert.equal(report.lost.faces, plain.report.lost.faces + 1, 'and is told to be left out')
+  }
+  // Nor is what a character of LivLiv's has for a face of its own, where it is not seen for that one.
+  const ofLivLiv = { ...base, madeFrom: { format: 'livliv', name: 'M', watermark: { kind: 'none' } } }
+  const own = await exportToLivLiv(ofLivLiv, atlas, 'Fig')
+  const odd = [['eye-squeeze', 'mouthClose', 'L'], ['eye-squeeze', 'mouthClose', 'R'], ['mouth-maniac', 'eyeOpen'], ['eyelash', 'angerMark', 'L'], ['eye-squeeze', 'angerMark', 'L']]
+  const { model, report } = await exportToLivLiv({ ...ofLivLiv, layers: [...base.layers, ...odd.map(([role, fade, side], index) => ({ ...hair, name: `odd:${index}`, role, group: 'head', depth: 1.2, fade, side }))] }, atlas, 'Fig')
+  assert.deepEqual([model.layers, report.kept.faces, report.lost.faces], [own.model.layers, own.report.kept.faces, own.report.lost.faces + odd.length])
+})
+
+test('the shell is told what a figure was made of, and what it refuses is not written', async () => {
+  const manifest = JSON.parse(readFileSync(FIXTURE('src/fixtures/test-figure/manifest.json'), 'utf8'))
+  const atlas = decodePngNode(readFileSync(FIXTURE('src/fixtures/test-figure/atlas.png')))
+  const { fetch } = globalThis
+  Object.assign(globalThis, {
+    fetch: async () => ({ blob: async () => null }),
+    createImageBitmap: async () => ({ ...atlas, close: () => {} }),
+    OffscreenCanvas: class { getContext = () => ({ drawImage: () => {}, getImageData: () => atlas }) },
+  })
+  const [had, asked]: [string, (string | null)[]] = ['a'.repeat(64), []]
+  const host = {
+    exportLivLiv: async (_dir: string, name: string, _zip: Uint8Array, of: string | null) => {
+      asked.push(of)
+      if (of === had) throw new Error('livliv-market-locked')
+      return name
+    },
+  } as unknown as StudioHost
+  const wrote = (sourceMasterAssetId: string) => writeOut(host, { id: 'v', manifest: { ...manifest, sourceMasterAssetId }, playback: manifest.anime25dPlayback, atlasUrl: '' }, 'Fig', '/', { what: 'livliv' }, { gone: () => false })
+  try {
+    await assert.rejects(wrote(`livliv:${had}`), /livliv-market-locked/)
+    await assert.rejects(wrote(`livliv:${had}:hat=0`), /livliv-market-locked/, 'as it was dressed')
+    assert.deepEqual([await wrote('portrait'), await wrote(`livliv:${'b'.repeat(64)}`), asked], ['Fig', 'Fig', [had, had, null, 'b'.repeat(64)]])
+  } finally {
+    Object.assign(globalThis, { fetch })
+    for (const name of ['createImageBitmap', 'OffscreenCanvas']) Reflect.deleteProperty(globalThis, name)
   }
 })
 

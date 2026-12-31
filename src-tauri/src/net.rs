@@ -23,12 +23,19 @@ pub(crate) fn config() -> ConfigBuilder<AgentScope> {
 /// The proxy the environment names, by the names an agent looks at itself and in their order. An agent takes the first one,
 /// and has no way to use a SOCKS proxy: it would connect past it and past any other. So one for HTTP goes before one for
 /// SOCKS (Clash and Surge name both); and where there is none but for SOCKS, that is asked as one for HTTP, which many
-/// answer at the same port. Where it does not, LivLiv is not reached, rather than reached past the proxy.
+/// answer at the same port. Where it does not, or where none that is named can be read, LivLiv is not reached, rather
+/// than reached past the proxy.
 fn proxy(env: impl Fn(&str) -> Option<String>) -> Option<Proxy> {
-    let said = |name: &str| [name.to_owned(), name.to_ascii_lowercase()].iter().filter_map(|name| env(name)).find(|value| !value.trim().is_empty());
-    let named: Vec<Proxy> = ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"].iter().filter_map(|name| Proxy::new(said(name)?.trim()).ok()).collect();
+    let said = |names: &[&str]| -> Vec<String> { names.iter().flat_map(|name| [env(name), env(&name.to_ascii_lowercase())]).flatten().filter(|value| !value.trim().is_empty()).collect() };
+    let named = said(&["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"]);
+    if named.is_empty() {
+        return None;
+    }
+    let read: Vec<Proxy> = named.iter().filter_map(|each| Proxy::new(each.trim()).ok()).collect();
     let is_http = |proxy: &&Proxy| matches!(proxy.protocol(), ProxyProtocol::Http | ProxyProtocol::Https);
-    let proxy = named.iter().find(is_http).or(named.first())?;
+    // Nothing answers there.
+    let nowhere = Proxy::new("http://127.0.0.1:1").ok();
+    let proxy = read.iter().find(is_http).or(read.first()).or(nowhere.as_ref())?;
     let mut built = Proxy::builder(if is_http(&proxy) { proxy.protocol() } else { ProxyProtocol::Http }).host(proxy.host()).port(proxy.port());
     if let Some(name) = proxy.username() {
         built = built.username(name);
@@ -36,7 +43,7 @@ fn proxy(env: impl Fn(&str) -> Option<String>) -> Option<Proxy> {
     if let Some(password) = proxy.password() {
         built = built.password(password);
     }
-    for host in said("NO_PROXY").unwrap_or_default().split(',') {
+    for host in said(&["NO_PROXY"]).first().map_or("", String::as_str).split(',') {
         built = built.no_proxy(host.trim());
     }
     built.build().ok()
@@ -83,8 +90,9 @@ mod tests {
         assert_eq!(with(&[("ALL_PROXY", HTTP), ("HTTPS_PROXY", "http://127.0.0.1:1")]), http, "in an agent's own order");
         assert_eq!(with(&[("ALL_PROXY", SOCKS), ("HTTPS_PROXY", "ftp://bad"), ("HTTP_PROXY", HTTP)]), http, "one that is none is passed over");
         assert_eq!(with(&[("HTTPS_PROXY", " "), ("https_proxy", HTTP)]), http, "one that is empty is not said");
+        assert_eq!(with(&[("HTTPS_PROXY", "ftp://bad"), ("https_proxy", HTTP)]), http, "nor does it hide the other of its name");
+        assert_eq!(with(&[("ALL_PROXY", " ")]), None);
         assert_eq!(with(&[]), None);
-        assert_eq!(with(&[("HTTPS_PROXY", "ftp://bad")]), None);
     }
 
     #[test]
@@ -92,6 +100,12 @@ mod tests {
         for name in ["ALL_PROXY", "HTTPS_PROXY", "http_proxy"] {
             assert_eq!(with(&[(name, SOCKS)]), Some(("127.0.0.1".to_owned(), 7891)), "{name}");
         }
+        assert_eq!(with(&[("HTTPS_PROXY", "ftp://bad"), ("https_proxy", SOCKS)]), Some(("127.0.0.1".to_owned(), 7891)));
+    }
+
+    #[test]
+    fn one_that_cannot_be_read_is_not_gone_past_either() {
+        assert_eq!(with(&[("HTTPS_PROXY", "ftp://bad"), ("all_proxy", "http://")]), Some(("127.0.0.1".to_owned(), 1)));
     }
 
     #[test]

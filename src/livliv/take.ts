@@ -5,9 +5,7 @@ import type { Figure, StudioHost } from '../host.ts'
 import type { About } from './about.ts'
 import type { Lost, MadeFrom } from './made.ts'
 import type { LivLivFile } from './read.ts'
-import { readCharacter } from './about.ts'
-import { termsOf } from './made.ts'
-import { isMarket } from './rights.ts'
+import { mayGoOn, termsOf } from './made.ts'
 
 /** A file on this computer, or a character that is kept here for films already. */
 export type Whence = { path: string } | { hash: string }
@@ -37,10 +35,22 @@ export const readFrom = (host: StudioHost, whence: Whence): Promise<Read> => inT
   }
 })
 
-/** Whether the character with this file was had on LivLiv's Market, as it is told on this computer. */
-export async function isHadOnMarket(host: Pick<StudioHost, 'characters'>, hash: string): Promise<boolean> {
-  const kept = (await host.characters()).flatMap(each => readCharacter(each) ?? []).find(each => each.hash === hash)
-  return kept !== undefined && isMarket(kept.about, kept.from)
+/** Whether the character with this file was ever had on LivLiv's Market, as far as is known on this computer. */
+export const isHadOnMarket = async (host: Pick<StudioHost, 'hadOnMarket'>, hash: string): Promise<boolean> => (await host.hadOnMarket()).includes(hash)
+
+/** The hash of the LivLiv character the figure with this `manifest` was made of; null for any other figure. */
+export const madeOfHash = ({ sourceMasterAssetId }: Record<string, unknown>): string | null => /^livliv:([0-9a-f]{64})/.exec(String(sourceMasterAssetId))?.[1] ?? null
+
+/**
+ * Whether a piece of the figure `from` may go on the figure `onto`, both as their manifests are (./made.ts: mayGoOn). One
+ * made before its character was had on the Market does not say so itself.
+ */
+export async function mayTake(host: Pick<StudioHost, 'hadOnMarket'>, from: Record<string, unknown>, onto: Record<string, unknown>): Promise<boolean> {
+  if (!mayGoOn(from.anime25dPlayback as object, onto.anime25dPlayback as object)) return false
+  const [one, other] = [madeOfHash(from), madeOfHash(onto)]
+  if (one === null || one === other) return true
+  const had = await host.hadOnMarket()
+  return had.includes(one) === (other !== null && had.includes(other))
 }
 
 /** `signal` ends it, as long as the figure is not being put in the library yet. */

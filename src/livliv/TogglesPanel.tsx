@@ -86,7 +86,7 @@ export function TogglesPanel({ bench, film, disabled }: { bench: Bench, film: Fi
   }
   const toggle = (patch: Readonly<Record<string, boolean>>) => set({ toggles: nextToggles(toggles, chosen?.toggles, patch) })
   const slider = (name: Feel) => (
-    <FeelSlider key={name} name={words.livlivFeels[name]} most={can?.felt?.[name] ?? FEEL_MOST} value={feel[name] ?? 1} disabled={off} onChange={value => setFeel(name, value)} />
+    can?.felt?.[name] !== 0 && <FeelSlider key={name} name={words.livlivFeels[name]} most={can?.felt?.[name] ?? FEEL_MOST} value={feel[name] ?? 1} disabled={off} onChange={value => setFeel(name, value)} />
   )
   return (
     <div className="livliv-own">

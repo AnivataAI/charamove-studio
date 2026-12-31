@@ -78,7 +78,7 @@ function Moves({ opened: { file: { model } }, edited: { now }, onEdit }: { opene
   return (
     <>
       <Field name={words.livlivFeel}>
-        {FEELS.map(name => (
+        {FEELS.filter(name => most[name] > 0).map(name => (
           <Slider key={name} name={words.livlivFeels[name]} value={Math.round(Math.min(now.feel[name] ?? 1, most[name]) * PERCENT)} min={0} max={Math.round(most[name] * PERCENT)} middle={PERCENT}
             onChange={percent => onEdit(edited => changed(edited, { feel: put(edited.now.feel, name, percent / PERCENT, 1) }, `feel ${name}`))} />
         ))}

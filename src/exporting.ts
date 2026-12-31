@@ -10,7 +10,7 @@ import { clipsFor } from './faces.ts'
 import { clipsOf } from './frames.ts'
 import { exportFigureToLivLiv } from './livliv/exportLivLiv.ts'
 import { signed } from './livliv/sign.ts'
-import { isHadOnMarket } from './livliv/take.ts'
+import { madeOfHash } from './livliv/take.ts'
 import { drawStill } from './still.ts'
 
 export const CANCELLED = 'export-cancelled'
@@ -51,13 +51,11 @@ export async function writeOut(host: StudioHost, target: ExportTarget, name: str
   }
   if (wanted.what === 'livliv') {
     onDoing('packing')
-    // One made before its character was had on the Market does not say so itself (./livliv/rights.ts).
-    const made = /^livliv:([0-9a-f]{64})/.exec(String(target.manifest.sourceMasterAssetId))?.[1]
-    if (made && await isHadOnMarket(host, made)) throw new Error('livliv-market-locked')
     const { bytes, report } = await exportFigureToLivLiv(target.manifest, target.atlasUrl, name)
     refuseGone()
     wanted.onReport?.(report)
-    return host.exportLivLiv(dir, name, bytes)
+    // One made before its character was had on the Market does not say so itself (./livliv/rights.ts): the shell knows.
+    return host.exportLivLiv(dir, name, bytes, madeOfHash(target.manifest))
   }
   let session: string | undefined
   try {

@@ -158,16 +158,21 @@ export class SignIn<Known extends { ended: boolean }, Ask = void> {
 
   /** What was asked for elsewhere was refused: the sign-in is not good any more. */
   markEnded(): void {
-    // One who is signing out is out in a moment, which is said then.
+    // One who is signing out is out in a moment, which is said then; or is not, and then this is.
+    if (this.leaving) this.leaving.ended = true
     if (!signedIn(this.now.known) || this.now.busy) return
     this.turn++
     this.session += 1
     this.put({ known: { ...this.now.known, ended: true } })
   }
 
+  /** Someone is signing out; `ended`: their sign-in was found to be not good any more meanwhile. */
+  private leaving: { ended: boolean } | null = null
+
   async leave(): Promise<void> {
     if (this.now.busy) return
     const turn = ++this.turn
+    const leaving = this.leaving = { ended: false }
     this.signing = false
     this.put({ busy: true, code: null, problem: null })
     try {
@@ -177,7 +182,11 @@ export class SignIn<Known extends { ended: boolean }, Ask = void> {
       this.session += 1
       this.put({ busy: false, known: null, problem: told ? null : this.code('untold') })
     } catch (error) {
-      if (turn === this.turn) this.put({ busy: false, problem: codeOf(error) })
+      if (turn !== this.turn) return
+      this.put({ busy: false, problem: codeOf(error) })
+      if (leaving.ended) this.markEnded()
+    } finally {
+      this.leaving = null
     }
   }
 

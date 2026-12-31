@@ -2,9 +2,10 @@ import type { About } from './about.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aboutOf } from './about.ts'
-import { writeOut } from '../exporting.ts'
 import { madeOf, mayGoOn, sourceOf } from './made.ts'
 import { isMarket, rightsOf, whyNotLivLiv } from './rights.ts'
+import { madeOfHash, mayTake } from './take.ts'
+import { takenWithBones } from '../takeOut.ts'
 
 const about = (more: Partial<About> = {}): About => ({ name: 'Liv', author: null, license: { id: 'LicenseRef-LivLiv-Terms' }, watermark: { kind: 'none', center: true }, ...more })
 const marked = (kind: About['watermark']['kind']) => about({ watermark: { kind, center: true } })
@@ -40,15 +41,17 @@ test('one had on the Market is not written back, whatever its licence says', () 
   assert.deepEqual([whyNotLivLiv(made({})), whyNotLivLiv(made({ market: 'yes' }))], [null, null])
 })
 
-test('nor is one that was made before its character was had there', async () => {
-  const hash = 'a'.repeat(64)
-  const told = (from?: object) => ({ characters: async () => [{ hash, about: { name: 'M', author: null, license: null, watermark: { kind: 'none', center: true } }, ...(from && { from }) }] })
-  const wrote = (host: object, source: string) => writeOut(host as never, { manifest: { sourceMasterAssetId: source, anime25dPlayback: {} } } as never, 'M', '/', { what: 'livliv' }, { gone: () => false }).catch((error: Error) => error.message)
-  const market = { shelf: 'market', id: 'maple' }
-  assert.equal(await wrote(told(market), `livliv:${hash}`), 'livliv-market-locked')
-  assert.equal(await wrote(told(market), `livliv:${hash}:hat`), 'livliv-market-locked', 'as it was dressed')
-  assert.notEqual(await wrote(told(), `livliv:${hash}`), 'livliv-market-locked')
-  assert.notEqual(await wrote(told(market), `livliv:${'b'.repeat(64)}`), 'livliv-market-locked')
+test('nor does a piece of one that was made before its character was had there, by any way there is', async () => {
+  const [market, mine, other] = ['a', 'b', 'c'].map(each => each.repeat(64))
+  const host = { hadOnMarket: async () => [market] }
+  const made = (hash: string | null, dressed = '') => ({ sourceMasterAssetId: hash === null ? 'portrait' : `livliv:${hash}${dressed}`, anime25dPlayback: hash === null ? {} : { madeFrom: { format: 'livliv', name: 'M', watermark: { kind: 'none' } } } })
+  assert.deepEqual([made(market, ':hat=0'), made(null)].map(madeOfHash), [market, null])
+  const may = (from: ReturnType<typeof made>, onto: ReturnType<typeof made>) => mayTake(host, from, onto)
+  assert.deepEqual(await Promise.all([may(made(market), made(mine)), may(made(market, ':hat=0'), made(null)), may(made(mine), made(market))]), [false, false, false])
+  assert.deepEqual(await Promise.all([may(made(market), made(market, ':hat=0')), may(made(mine), made(other)), may(made(null), made(market))]), [true, true, true])
+  // Whoever takes one, the user or an AI, takes it so.
+  const shell = { ...host, takePiece: async () => assert.fail('taken') } as never
+  await assert.rejects(takenWithBones(shell, 'v1', made(market), 'headwear-hat', made(mine)), /livliv-stays-on/)
 })
 
 test('a piece of one had on the Market goes on none that is not', () => {

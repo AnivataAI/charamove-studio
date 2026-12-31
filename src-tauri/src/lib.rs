@@ -491,10 +491,10 @@ async fn export_picture(library: Shared<'_>, request: tauri::ipc::Request<'_>) -
 }
 
 /// Writes a `.livliv` ZIP package the page built into a folder under the figure's name. The bytes are the body;
-/// `x-livliv` is `[dir, name]` as a JSON array in ASCII.
+/// `x-livliv` is `[dir, name, of]` as a JSON array in ASCII, `of` being the hash of the character it was made of, or null.
 #[tauri::command]
-async fn export_livliv(library: Shared<'_>, request: tauri::ipc::Request<'_>) -> Result<PathBuf, String> {
-    let (dir, name): (PathBuf, String) = request
+async fn export_livliv(library: Shared<'_>, characters: SharedCharacters<'_>, request: tauri::ipc::Request<'_>) -> Result<PathBuf, String> {
+    let (dir, name, of): (PathBuf, String, Option<String>) = request
         .headers()
         .get("x-livliv")
         .and_then(|value| serde_json::from_slice(value.as_bytes()).ok())
@@ -503,7 +503,8 @@ async fn export_livliv(library: Shared<'_>, request: tauri::ipc::Request<'_>) ->
         return Err("expected raw livliv bytes".into());
     };
     let bytes = bytes.clone();
-    blocking(library.inner(), move |library| library.export_livliv(&dir, &name, &bytes)).await
+    let characters = Arc::clone(characters.inner());
+    blocking(library.inner(), move |library| characters.unless_market(of.as_deref(), || library.export_livliv(&dir, &name, &bytes))).await
 }
 
 #[tauri::command]
@@ -579,17 +580,24 @@ async fn import_character(characters: SharedCharacters<'_>, path: PathBuf) -> Re
 }
 
 /// Copies a `.livliv` ZIP package produced in memory by the page into the local character shelf; gives its SHA-256.
+/// `x-of` is the hash of the character it was made of.
 #[tauri::command]
 async fn import_character_bytes(characters: SharedCharacters<'_>, request: tauri::ipc::Request<'_>) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected raw character bytes".into());
     };
+    let of = request.headers().get("x-of").and_then(|value| value.to_str().ok()).ok_or("missing x-of header")?.to_owned();
     let bytes = bytes.clone();
     with_characters(characters.inner(), move |characters| {
         let len = bytes.len() as u64;
-        characters.import_bytes(bytes.as_slice(), Some(len))
+        characters.unless_market(Some(&of), || characters.import_bytes(bytes.as_slice(), Some(len)))
     })
     .await
+}
+
+#[tauri::command]
+async fn had_on_market(characters: SharedCharacters<'_>) -> Result<Vec<String>, String> {
+    with_characters(characters.inner(), Characters::all_from_market).await
 }
 
 #[tauri::command]
@@ -914,6 +922,7 @@ pub fn run() {
             character_bytes,
             keep_character,
             remove_character,
+            had_on_market,
             kept_scenes,
             keep_scene,
             remove_scene,

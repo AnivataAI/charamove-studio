@@ -228,6 +228,8 @@ fn image_entry(hash: &str) -> String {
 
 /// Writes what is `wanted` as a file in `dir`; gives where. `tell` has how far it is, and says whether to go on.
 pub fn save(library: &Library, films: &Animations, characters: &Characters, wanted: Wanted, dir: &Path, tell: &dyn Fn(f64) -> bool) -> Result<PathBuf, String> {
+    // Files of theirs go into it: none comes to be the Market's until it is written.
+    let _telling = characters.telling();
     let mut texts: Vec<(String, Vec<u8>)> = Vec::new();
     let mut files: Vec<(String, PathBuf)> = Vec::new();
     let mut elsewhere: Vec<Elsewhere> = Vec::new();
@@ -252,11 +254,8 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
         referenced.extend(market_refs.keys().cloned());
         for hash in referenced {
             let local_told = characters.told_value(&hash);
-            let local_market = local_told
-                .as_ref()
-                .and_then(|told| told.get("from"))
-                .and_then(parse_from)
-                .filter(|from| from.shelf == "market");
+            let of_market = characters.market_of(&hash);
+            let local_market = of_market.as_ref().and_then(parse_from);
             let resolved = match (market_refs.get(&hash), local_market) {
                 (Some(from), Some(local)) if from.rev.is_none() && local.id == from.id => Some(ElsewhereFrom {
                     shelf: from.shelf.clone(),
@@ -282,8 +281,8 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
                 elsewhere.push(Elsewhere { hash, name, from });
                 continue;
             }
-            // One from the Market that was opened from its file: where it is from is not known, its licence says what it is.
-            if local_told.as_ref().is_some_and(is_market_licence) {
+            // Where one of the Market is from may not be known, as when it was opened from its file: its licence says what it is.
+            if of_market.is_some() || local_told.as_ref().is_some_and(is_market_licence) {
                 continue;
             }
             if let Some((file, ext)) = characters.kept(&hash) {
@@ -863,6 +862,16 @@ mod tests {
         assert_eq!(about_ab["elsewhere"].as_array().unwrap().len(), 1);
         assert_eq!(about_ab["elsewhere"][0]["hash"], market_hash);
         assert_eq!(about_ab["elsewhere"][0]["from"], json!({ "shelf": "market", "id": "maple-2d", "rev": "rel_v1" }));
+
+        // 2b. So is one that was here before it was had on the Market, whatever is told of it still.
+        studio_a.characters.keep(&json!({ "hash": manual_hash, "about": { "name": "Manual" } })).unwrap();
+        for (from, elsewhere) in [(json!({ "shelf": "market", "id": "manual" }), 1), (json!({ "shelf": "market" }), 0)] {
+            studio_a.characters.had_on_market(&manual_hash, &from).unwrap();
+            let mut zip = ZipArchive::new(File::open(studio_a.save(Some("plain"), vec![], dir.path()).unwrap()).unwrap()).unwrap();
+            assert!(zip.index_for_name(&format!("characters/{manual_hash}.livliv")).is_none());
+            let about: Value = serde_json::from_reader(zip.by_name(ABOUT).unwrap()).unwrap();
+            assert_eq!(about["elsewhere"].as_array().map_or(0, Vec::len), elsewhere);
+        }
 
         // 3. Relay A -> B (B opens, stamps `elsewhere` `from` back into film, does NOT download Market file,
         //    restarts Studio, and re-saves for C) -> C still sees `elsewhere` with zero bytes in zip!

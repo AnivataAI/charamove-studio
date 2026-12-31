@@ -329,7 +329,7 @@ export function App({ host, desk, updates, account, livlivAccount, onConnectLivL
     const newer = newerBy(said)
     if (newer !== null) void updates.look(true)
     const { state, version } = updates.snapshot()
-    wrong.current = newer !== null ? copy.newerStudio(newer, state === 'there' ? version : '') : said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : copy.charaErrors[said] ?? copy.failed(said)
+    wrong.current = newer !== null ? copy.newerStudio(newer, state === 'there' ? version : '') : said === NOT_A_PACKAGE ? copy.notPackage : said === 'no-master' ? copy.noMaster : said === 'livliv-stays-on' ? copy.livliv.staysOn : copy.charaErrors[said] ?? copy.failed(said)
     setMessages([{ text: wrong.current, bad: true }])
   }, [updates])
 
@@ -1218,7 +1218,7 @@ export function App({ host, desk, updates, account, livlivAccount, onConnectLivL
     if (!opened) return
     const id = current(from)
     const manifest = await host.manifest(id)
-    const taken = await takenWithBones(host, id, manifest, target)
+    const taken = await takenWithBones(host, id, manifest, target, opened.base.manifest)
     addPiece(added => pieceFromFigure(opened.base.playback, added, manifest.anime25dPlayback as Playback, taken, name))
     if (taken.whole) say(copy.bonesLeft, true)
   })
@@ -2125,7 +2125,7 @@ export function App({ host, desk, updates, account, livlivAccount, onConnectLivL
                         host={host}
                         figures={here}
                         figure={opened.figure}
-                        onto={opened.base.playback}
+                        onto={opened.base.manifest}
                         onTake={takeFrom}
                         onPicture={pickPicture}
                         onError={fail}
