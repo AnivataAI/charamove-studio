@@ -199,6 +199,13 @@ fn collect_livliv_refs(value: &Value, names: &mut BTreeMap<String, String>, mark
     }
 }
 
+/// Whether what was told of a character has one of the Market's licences (as `isMarket` in src/livliv/rights.ts).
+fn is_market_licence(told: &Value) -> bool {
+    const MARKET: &str = "licenseref-livliv-market";
+    let id = told.pointer("/about/license/id").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+    id.strip_prefix(MARKET).is_some_and(|rest| !rest.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_'))
+}
+
 fn valid_elsewhere(entry: &Elsewhere) -> bool {
     is_package_id(&entry.hash)
         && matches!(entry.from.shelf.as_str(), "mine" | "market" | "sample")
@@ -273,6 +280,10 @@ pub fn save(library: &Library, films: &Animations, characters: &Characters, want
                     })
                     .unwrap_or_default();
                 elsewhere.push(Elsewhere { hash, name, from });
+                continue;
+            }
+            // One from the Market that was opened from its file: where it is from is not known, its licence says what it is.
+            if local_told.as_ref().is_some_and(is_market_licence) {
                 continue;
             }
             if let Some((file, ext)) = characters.kept(&hash) {
@@ -819,6 +830,13 @@ mod tests {
         assert_eq!(plain_about["version"], 1);
         assert!(plain_about.get("elsewhere").is_none());
         assert!(plain_zip.index_for_name(&format!("characters/{manual_hash}.livliv")).is_some());
+        // The same one with a licence of the Market's stays out, though nothing says where it is from.
+        for (licence, packed) in [("LicenseRef-LivLiv-Market-Commercial", false), ("licenseref-livliv-market", false), ("LicenseRef-LivLiv-Marketing", true), ("CC-BY-4.0", true)] {
+            studio_a.characters.keep(&json!({ "hash": manual_hash, "about": { "name": "Manual", "license": { "id": licence } } })).unwrap();
+            let saved = studio_a.save(Some("plain"), vec![], dir.path()).unwrap();
+            let zip = ZipArchive::new(File::open(&saved).unwrap()).unwrap();
+            assert_eq!(zip.index_for_name(&format!("characters/{manual_hash}.livliv")).is_some(), packed, "{licence}");
+        }
 
         // 2. A Market character (told only by its `<hash>.json` here, the film itself having no `figure.from`)
         //    is omitted from the zip, recorded in `elsewhere`, and sets project version to 2.

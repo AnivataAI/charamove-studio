@@ -225,7 +225,8 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
   const complete = new Set(table.filter(({ hiddenComplete }) => hiddenComplete === true).map(({ id }) => id))
   const covered = new Set(table.flatMap(({ over = [] }) => over))
   const loose = table.filter(({ id, kind, over = [] }) => kind !== 'body' && !covered.has(id) && over.length > 0 && over.every(under => complete.has(under)) && steps.some(step => step.of === 'layer' && step.layer.piece === id))
-  const pieceToggles = new Map(loose.map((piece) => {
+  // The format has room for so many; what is past them stays on.
+  const pieceToggles = new Map(loose.slice(0, 64).map((piece) => {
     const label = lineOf(piece.label, 48) || piece.id
     return [piece.id, { id: idOf(piece.id, usedIds, 'toggle'), default: true, label: { en: label, zh: label } }] as const
   }))
@@ -342,7 +343,7 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
   const keyforms = keyformsOf(turnKeyforms, W, H, hair.filter(({ group }) => group === 'hair_back').map(({ id }) => id))
   if (keyforms) entries.push({ name: 'keyforms.json', data: textOf(keyforms) })
   const share = Math.min(1, PREVIEW / Math.max(W, H))
-  entries.push({ name: 'preview.png', data: await encodePng(resized(laidOn([0, 0, W, H], ...seen), Math.max(1, Math.round(W * share)), Math.max(1, Math.round(H * share)))) })
+  entries.push({ name: 'cover.png', data: await encodePng(resized(laidOn([0, 0, W, H], ...seen), Math.max(1, Math.round(W * share)), Math.max(1, Math.round(H * share)))) })
 
   const toggles = [...pieceToggles.values()]
   const model: Record<string, unknown> = {
@@ -351,7 +352,7 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
     ...(stands && { requires: ['full_body'] }),
     name: lineOf(name || source?.about.name || '', 64) || 'Charamove',
     meta: metaOf(source?.about ?? null, source?.terms ?? null),
-    files: { preview: 'preview.png', ...(keyforms && { keyforms: 'keyforms.json' }) },
+    files: { cover: 'cover.png', ...(keyforms && { keyforms: 'keyforms.json' }) },
     canvas: [W, H],
     anchors: found,
     tuning: { turn: 1, nod: 1, hair: 1, blink: 1, expr: 1, mouth: 1, breath: 1 },

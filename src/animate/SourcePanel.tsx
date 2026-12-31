@@ -64,7 +64,7 @@ export function Figures({ known, characters, chosen, disabled, onFigure }: { kno
   const all = figuresOf(known)
   return (
     <>
-    {all.length === 0 && !characters && <p className="hint">{words.noFigures}</p>}
+    {all.length === 0 && !characters?.all.length && <p className="hint">{words.noFigures}</p>}
     <div className="by-player">
       {all.length > 0 && (
         <section>

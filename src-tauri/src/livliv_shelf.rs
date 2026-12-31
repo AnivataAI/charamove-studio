@@ -346,7 +346,7 @@ fn valid_package_path(path: &str) -> bool {
 }
 
 /// Approved external HTTPS hosts for signed LivLiv Market object-storage downloads.
-const ALLOWED_SIGNED_HOST_SUFFIXES: [&str; 3] = [".livliv.ai", ".r2.cloudflarestorage.com", ".r2.dev"];
+const ALLOWED_SIGNED_HOST_SUFFIXES: [&str; 2] = [".livliv.ai", ".r2.cloudflarestorage.com"];
 
 fn is_approved_signed_host(home: &str, host: &str) -> bool {
     if host == "livliv.ai" || ALLOWED_SIGNED_HOST_SUFFIXES.iter().any(|suffix| host.ends_with(suffix)) {

@@ -134,6 +134,14 @@ test('real Charamove test-figure exports to a valid LivLiv v4 package readable b
   const liv = await readLivLiv(new Blob([bytes as Uint8Array<ArrayBuffer>]))
   assert.equal(liv.about.name, 'TestFigure')
   assert.equal(liv.about.watermark.kind, 'none')
+  // A picture of her at rest is the format's cover; its preview is a moving one.
+  assert.ok(files.has('cover.png'))
+  assert.equal((JSON.parse(await files.get(at!)!.text()) as { files: Record<string, string> }).files.cover, 'cover.png')
+  // Where the head meets the neck, not where the neck ends.
+  const { face, mouth, neckBottom } = manifest.anime25dPlayback.anchors
+  const neck = (model.anchors as { neck_y: number }).neck_y
+  assert.ok(neck >= mouth.y1 && neck < neckBottom)
+  assert.ok(Math.abs(neck - (neckBottom - 0.24 * (face.y1 - face.y0))) < 0.01)
 })
 
 test('real Charamove bake-figure with gesture arms and partProfile exports cleanly with honest loss accounting', async () => {
@@ -202,6 +210,31 @@ test('v9 removable pieces become LivLiv 4.3 toggles, partProfile chains become r
     assert.deepEqual(Object.keys(fields).sort(), ['back_hair', 'hair', 'head'])
     assert.notEqual(fields.back_hair, fields.hair)
   }
+})
+
+test('no more can be taken off than the format has room for; the rest stays on', async () => {
+  const manifest = JSON.parse(readFileSync(FIXTURE('src/fixtures/test-figure/manifest.json'), 'utf8'))
+  const atlas = decodePngNode(readFileSync(FIXTURE('src/fixtures/test-figure/atlas.png')))
+  const base = manifest.anime25dPlayback
+  const names = Array.from({ length: 70 }, (_, index) => `headwear:pin${index}`)
+  const { bytes, report } = await exportToLivLiv({
+    ...base,
+    kind: 'myriad-figure',
+    version: 9,
+    credits: [{ name: 'Anime2.5DRig' }],
+    layers: [...base.layers, ...['headwear:hat', ...names].map((name, index) => ({ ...base.layers[0], name, role: 'headwear', group: 'head', depth: 1.1 + index / 100, piece: name }))],
+    pieces: {
+      version: 1,
+      pieces: [
+        { id: 'headwear:hat', label: 'Hat', kind: 'accessory', hiddenComplete: true, source: 'human' },
+        ...names.map(id => ({ id, label: id, kind: 'accessory', over: ['headwear:hat'], source: 'human' })),
+      ],
+    },
+  }, atlas, 'Pins')
+  assert.equal(report.kept.toggles, 64)
+  const { model } = await readLivLiv(new Blob([bytes as Uint8Array<ArrayBuffer>]))
+  assert.equal(model.toggles?.length, 64)
+  assert.equal(model.layers.filter(({ id }) => id.includes('pin')).length, 70)
 })
 
 test('policy gates refuse exporting Market, CC-ND, or unknown-watermark figures to .livliv and preserve permissive provenance', async () => {
