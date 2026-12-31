@@ -3,7 +3,7 @@
 
 use std::process::{Command, Stdio};
 
-use ureq::Proxy;
+use ureq::{Proxy, ProxyProtocol};
 use ureq::config::ConfigBuilder;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::typestate::AgentScope;
@@ -17,22 +17,19 @@ pub(crate) fn config() -> ConfigBuilder<AgentScope> {
         .max_redirects_will_error(false)
         .user_agent("charamove-studio")
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build());
-    match http_proxy(|name| std::env::var(name).ok()) {
-        Some(proxy) => config.proxy(Some(proxy)),
-        None => config,
-    }
+    config.proxy(proxy(|name| std::env::var(name).ok()))
 }
 
-/// The HTTP proxy to use where `ALL_PROXY` names a SOCKS one and `HTTPS_PROXY` or `HTTP_PROXY` names another beside it, as
-/// Clash and Surge set them. An agent looks at `ALL_PROXY` first and, with no way to use a SOCKS proxy, would connect past
-/// both. Nothing anywhere else: the agent then reads the environment itself.
-fn http_proxy(env: impl Fn(&str) -> Option<String>) -> Option<Proxy> {
-    let said = |name: &str| env(name).or_else(|| env(&name.to_ascii_lowercase())).filter(|value| !value.is_empty());
-    let is_socks = |proxy: &str| proxy.to_ascii_lowercase().starts_with("socks");
-    said("ALL_PROXY").filter(|all| is_socks(all))?;
-    let named = ["HTTPS_PROXY", "HTTP_PROXY"].iter().filter_map(|name| said(name)).find(|proxy| !is_socks(proxy))?;
-    let proxy = Proxy::new(&named).ok()?;
-    let mut built = Proxy::builder(proxy.protocol()).host(proxy.host()).port(proxy.port());
+/// The proxy the environment names, by the names an agent looks at itself and in their order. An agent takes the first one,
+/// and has no way to use a SOCKS proxy: it would connect past it and past any other. So one for HTTP goes before one for
+/// SOCKS (Clash and Surge name both); and where there is none but for SOCKS, that is asked as one for HTTP, which many
+/// answer at the same port. Where it does not, LivLiv is not reached, rather than reached past the proxy.
+fn proxy(env: impl Fn(&str) -> Option<String>) -> Option<Proxy> {
+    let said = |name: &str| [name.to_owned(), name.to_ascii_lowercase()].iter().filter_map(|name| env(name)).find(|value| !value.trim().is_empty());
+    let named: Vec<Proxy> = ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"].iter().filter_map(|name| Proxy::new(said(name)?.trim()).ok()).collect();
+    let is_http = |proxy: &&Proxy| matches!(proxy.protocol(), ProxyProtocol::Http | ProxyProtocol::Https);
+    let proxy = named.iter().find(is_http).or(named.first())?;
+    let mut built = Proxy::builder(if is_http(&proxy) { proxy.protocol() } else { ProxyProtocol::Http }).host(proxy.host()).port(proxy.port());
     if let Some(name) = proxy.username() {
         built = built.username(name);
     }
@@ -70,25 +67,39 @@ pub(crate) fn open_url(url: &str, failed: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn with(vars: &[(&str, &str)]) -> Option<Proxy> {
-        http_proxy(|name| vars.iter().find(|(each, _)| *each == name).map(|(_, value)| (*value).to_owned()))
+    fn with(vars: &[(&str, &str)]) -> Option<(String, u16)> {
+        let proxy = proxy(|name| vars.iter().find(|(each, _)| *each == name).map(|(_, value)| (*value).to_owned()))?;
+        assert!(matches!(proxy.protocol(), ProxyProtocol::Http | ProxyProtocol::Https), "nothing else can be used");
+        Some((proxy.host().to_owned(), proxy.port()))
+    }
+    const HTTP: &str = "http://127.0.0.1:7890";
+    const SOCKS: &str = "socks5://127.0.0.1:7891";
+
+    #[test]
+    fn an_http_proxy_goes_before_a_socks_one() {
+        let http = Some(("127.0.0.1".to_owned(), 7890));
+        assert_eq!(with(&[("ALL_PROXY", SOCKS), ("HTTPS_PROXY", HTTP)]), http);
+        assert_eq!(with(&[("all_proxy", "SOCKS5H://127.0.0.1:7891"), ("https_proxy", SOCKS), ("http_proxy", HTTP)]), http);
+        assert_eq!(with(&[("ALL_PROXY", HTTP), ("HTTPS_PROXY", "http://127.0.0.1:1")]), http, "in an agent's own order");
+        assert_eq!(with(&[("ALL_PROXY", SOCKS), ("HTTPS_PROXY", "ftp://bad"), ("HTTP_PROXY", HTTP)]), http, "one that is none is passed over");
+        assert_eq!(with(&[("HTTPS_PROXY", " "), ("https_proxy", HTTP)]), http, "one that is empty is not said");
+        assert_eq!(with(&[]), None);
+        assert_eq!(with(&[("HTTPS_PROXY", "ftp://bad")]), None);
     }
 
     #[test]
-    fn an_http_proxy_beside_a_socks_one_is_used() {
-        let both = [("ALL_PROXY", "socks5://127.0.0.1:7891"), ("HTTPS_PROXY", "http://127.0.0.1:7890"), ("NO_PROXY", "localhost, .example.org")];
-        let proxy = with(&both).unwrap();
-        assert_eq!((proxy.host(), proxy.port(), proxy.protocol()), ("127.0.0.1", 7890, ureq::ProxyProtocol::Http));
+    fn a_socks_proxy_alone_is_not_gone_past() {
+        for name in ["ALL_PROXY", "HTTPS_PROXY", "http_proxy"] {
+            assert_eq!(with(&[(name, SOCKS)]), Some(("127.0.0.1".to_owned(), 7891)), "{name}");
+        }
+    }
+
+    #[test]
+    fn what_needs_no_proxy_and_who_asks_are_kept() {
+        let vars = [("ALL_PROXY", SOCKS), ("HTTPS_PROXY", "http://me:secret@127.0.0.1:7890"), ("NO_PROXY", "localhost, .example.org")];
+        let proxy = proxy(|name| vars.iter().find(|(each, _)| *each == name).map(|(_, value)| (*value).to_owned())).unwrap();
+        assert_eq!((proxy.username(), proxy.password()), (Some("me"), Some("secret")));
         assert!(proxy.is_no_proxy(&"https://localhost/".parse().unwrap()) && proxy.is_no_proxy(&"https://a.example.org/".parse().unwrap()));
         assert!(!proxy.is_no_proxy(&"https://livliv.ai/".parse().unwrap()));
-        assert_eq!(with(&[("all_proxy", "SOCKS5H://127.0.0.1:7891"), ("https_proxy", "socks5://127.0.0.1:7891"), ("http_proxy", "http://me:secret@127.0.0.1:7890")]).unwrap().username(), Some("me"));
-    }
-
-    #[test]
-    fn otherwise_the_agent_reads_the_environment() {
-        assert!(with(&[]).is_none());
-        assert!(with(&[("HTTPS_PROXY", "http://127.0.0.1:7890")]).is_none());
-        assert!(with(&[("ALL_PROXY", "http://127.0.0.1:7890"), ("HTTPS_PROXY", "http://127.0.0.1:7892")]).is_none());
-        assert!(with(&[("ALL_PROXY", "socks5://127.0.0.1:7891")]).is_none());
     }
 }

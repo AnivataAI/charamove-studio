@@ -81,8 +81,6 @@ const ASKED_THERE: Partial<Record<string, string>> = {
   'mouth-close': 'mouthClose', 'mouth-open': 'mouthOpen', 'mouth-wide': 'mouthWide', 'mouth-round': 'mouthRound', 'mouth-narrow': 'mouthNarrow',
   'accent-blush': 'accentBlush',
 }
-/** Whether a layer is one of those, or is seen while she is at rest: any other that fades is for a moment LivLiv has nothing for. */
-const isThere = (role: string, fade: string) => (role in ASKED_THERE ? ASKED_THERE[role] === fade : fade === 'eyeOpen' || fade === 'mouthClose')
 
 const SIDES = ['L', 'R'] as const
 /** The largest side a picture may have. */
@@ -183,7 +181,8 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
     if (GESTURES.has(role)) { gestures.push(layer); continue }
     // Hair drawn once more over such a face hides her own brows; there they go out by themselves.
     if (face && role !== 'facedetail') continue
-    if (fade !== null && !isThere(role, fade) && !face && !laughs) { others.push(layer); continue }
+    // Any other that comes and goes is for a moment LivLiv has nothing for.
+    if (fade !== null && ASKED_THERE[role] !== fade && !face && !laughs) { others.push(layer); continue }
     const cut = cutOf(atlas, layer, W, H)
     if (!cut) continue
     // An iris is cut by the white of its eye wherever it goes (addEye).

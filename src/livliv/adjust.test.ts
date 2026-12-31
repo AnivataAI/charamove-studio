@@ -114,3 +114,8 @@ test('characters as they are had from livliv.ai', { skip: !existsSync(NANA) || !
     assert.deepEqual([made.file.about, made.file.keyforms === undefined], [opened.file.about, opened.file.keyforms === undefined])
   }
 })
+
+test('one had on the Market is not written with changes in it', async () => {
+  const opened = await openToAdjust(await character(), { shelf: 'market', id: 'maple' })
+  await assert.rejects(written(opened, { ...UNTOUCHED.now, feel: { turn: 1.1 } }, '9.9', unpack), /livliv-market-locked/)
+})

@@ -17,7 +17,7 @@ import { Icon } from '../../Icon'
 import { Messages } from '../../Messages'
 import { useShortcuts } from '../../useShortcuts'
 import { readCharacter } from '../about'
-import { rightsOf } from '../rights'
+import { isMarket, rightsOf } from '../rights'
 import { inTurn } from '../take'
 import { AdjustPanel } from './AdjustPanel'
 import { AdjustView } from './AdjustView'
@@ -70,10 +70,11 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
   const listed = useCallback(async () => {
     const found = (await host.characters()).flatMap(each => readCharacter(each) ?? []).filter(({ kind }) => kind === undefined)
     setCharacters(found)
-    // One opened from its file may have been fetched from the Market since: what may be done with it goes by that.
+    // One opened from its file may have been fetched from the Market since: what may be done with it goes by that. Never the
+    // other way: one that is not on this computer any more stays what it was.
     setWorks(works => new Map([...works].map(([hash, work]) => {
       const { from } = found.find(each => each.hash === hash) ?? {}
-      return [hash, from?.shelf === work.opened.from?.shelf ? work : { ...work, opened: { ...work.opened, from, rights: rightsOf(work.opened.file.about, from) } }]
+      return [hash, isMarket(work.opened.file.about, from) && !work.opened.rights.keep ? { ...work, opened: { ...work.opened, from, rights: rightsOf(work.opened.file.about, from) } } : work]
     })))
     return found
   }, [host])
@@ -124,9 +125,18 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
   }, [chosen])
   useEffect(() => { if (chosen !== null && work) keepDraft(chosen, work.edited.now) }, [chosen, work])
 
+  /** Refuses what may not be done with the one that is open: it may have been fetched from the Market while this was. */
+  const allow = async (what: 'keep' | 'export') => {
+    const { opened: { file: { about }, rights } } = work!
+    const from = (await listed()).find(({ hash }) => hash === chosen)?.from
+    const refused = rights[what] ?? rightsOf(about, from)[what]
+    if (refused) throw new Error(refused)
+  }
+
   const save = () => during(async () => {
     const { opened, edited } = work!
     const bytes = await written(opened, edited.now, await host.version())
+    await allow('keep')
     // One of its own from here on: what LivLiv has under the other's name is not this.
     const made = await kept(await host.importCharacterBytes(bytes), `${opened.file.about.name}.livliv`)
     keepDraft(chosen!, UNCHANGED)
@@ -138,7 +148,9 @@ export function AdjustWorkspace({ host, shown, covered, switcher, agents, onSett
     const { opened, edited } = work!
     const dir = await open({ directory: true, title: copy.exportHint })
     if (typeof dir !== 'string') return
-    const path = await host.exportLivLiv(dir, opened.file.about.name, count > 0 ? await written(opened, edited.now, await host.version()) : opened.bytes)
+    const bytes = count > 0 ? await written(opened, edited.now, await host.version()) : opened.bytes
+    await allow('export')
+    const path = await host.exportLivLiv(dir, opened.file.about.name, bytes)
     setMessages([{ text: copy.exported(path), good: true, stays: true }])
   })
   /** The picture at `path`, whole: a layer is as large as its picture, with what is clear about it. */

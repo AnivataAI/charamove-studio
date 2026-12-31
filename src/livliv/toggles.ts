@@ -78,7 +78,9 @@ export const AS_DRAWN = { turn: 1, nod: 1, hair: 1, breath: 1, gaze: 1 }
 /** The most each can be set to for a character that moves as `own` says: past it she would move no more than before. */
 export const mostFelt = (own: Readonly<Record<string, number | undefined>> = {}): Record<Feel, number> => Object.fromEntries(FEELS.map((name) => {
   const [had, most] = [own[name] ?? AS_DRAWN[name], MOST[name]]
-  return [name, most === undefined || had <= 0 ? FEEL_MOST : Math.min(FEEL_MOST, Math.max(1, most / had))]
+  // One that does not move at all moves no more by being told to. In the steps of a slider.
+  const times = had <= 0 ? 1 : most === undefined ? FEEL_MOST : Math.min(FEEL_MOST, Math.max(1, most / had))
+  return [name, Math.floor(times * 20 + 1e-6) / 20]
 })) as Record<Feel, number>
 
 /** Sets how it moves; `own`: what its file has. */

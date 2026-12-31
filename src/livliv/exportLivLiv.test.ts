@@ -219,15 +219,13 @@ test('what is seen for a moment only is not laid into her', async () => {
   const base = manifest.anime25dPlayback
   const plain = await exportToLivLiv(base, atlas, 'Fig')
   const hair = base.layers.find(({ role }: { role: string }) => role === 'front-hair') ?? base.layers[0]
-  for (const [role, fade] of [['eyelash', 'eyeClose'], ['facedetail', 'eyeClose'], ['facedetail', 'accentBlush'], ['eyewhite', 'mouthOpen']]) {
+  for (const [role, fade] of [['eyelash', 'eyeClose'], ['facedetail', 'eyeClose'], ['facedetail', 'accentBlush'], ['eyewhite', 'mouthOpen'], ['facedetail', 'eyeOpen'], ['facedetail', 'mouthClose']]) {
     const side = role.startsWith('eye') ? { side: 'L' } : {}
-    const { model, bytes } = await exportToLivLiv({ ...base, layers: [...base.layers, { ...hair, name: `odd:${role}`, role, group: 'head', depth: 1.2, fade, ...side }] }, atlas, 'Fig')
+    const { model, bytes, report } = await exportToLivLiv({ ...base, layers: [...base.layers, { ...hair, name: `odd:${role}`, role, group: 'head', depth: 1.2, fade, ...side }] }, atlas, 'Fig')
     assert.deepEqual(model.layers, plain.model.layers, `${role} ${fade}`)
     assert.equal(bytes.length, plain.bytes.length, `${role} ${fade}`)
+    assert.equal(report.lost.faces, plain.report.lost.faces + 1, 'and is told to be left out')
   }
-  // One that is seen with her eyes open is.
-  const seen = await exportToLivLiv({ ...base, layers: [...base.layers, { ...hair, name: 'freckles', role: 'facedetail', group: 'head', depth: 1.2, fade: 'eyeOpen' }] }, atlas, 'Fig')
-  assert.equal((seen.model.layers as unknown[]).length, (plain.model.layers as unknown[]).length + 1)
 })
 
 test('no more can be taken off than the format has room for; the rest stays on', async () => {

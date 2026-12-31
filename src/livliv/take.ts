@@ -37,13 +37,18 @@ export const readFrom = (host: StudioHost, whence: Whence): Promise<Read> => inT
   }
 })
 
+/** Whether the character with this file was had on LivLiv's Market, as it is told on this computer. */
+export async function isHadOnMarket(host: Pick<StudioHost, 'characters'>, hash: string): Promise<boolean> {
+  const kept = (await host.characters()).flatMap(each => readCharacter(each) ?? []).find(each => each.hash === hash)
+  return kept !== undefined && isMarket(kept.about, kept.from)
+}
+
 /** `signal` ends it, as long as the figure is not being put in the library yet. */
 export async function takeAsFigure(host: StudioHost, { hash, file }: Read, signal?: AbortSignal, chosenToggles?: Readonly<Record<string, boolean>>): Promise<Taken> {
   const { figureOf } = await import('./figure.ts')
   const { manifest, atlas, about, lost } = await figureOf(file, hash, signal, chosenToggles)
-  const { from } = (await host.characters()).flatMap(each => readCharacter(each) ?? []).find(each => each.hash === hash) ?? {}
   const { madeFrom } = manifest.anime25dPlayback as { madeFrom?: MadeFrom }
-  if (madeFrom && isMarket(about, from)) madeFrom.lost.market = true
+  if (madeFrom && await isHadOnMarket(host, hash)) madeFrom.lost.market = true
   const before = new Set((await host.figures()).map(({ key }) => key))
   signal?.throwIfAborted()
   const figure = await host.importMade(about.name, manifest, atlas)

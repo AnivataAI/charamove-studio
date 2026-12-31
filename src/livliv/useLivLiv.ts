@@ -38,7 +38,7 @@ export function useLivLiv({ host, bench, account, shelf, filmId, onConnect, onRe
   /** The files of the Market's that a film was made with and that are not to be had any more: another version is offered. */
   const [fallbackMarket, setFallbackMarket] = useState<ReadonlySet<string>>(new Set())
   useSignIn(account)
-  useEffect(() => setPendingReplace(null), [filmId])
+  useEffect(() => setPendingReplace(null), [filmId, account.session])
   // What one account cannot have, another may.
   useEffect(() => setFallbackMarket(new Set()), [filmId, account.session])
 
@@ -54,9 +54,17 @@ export function useLivLiv({ host, bench, account, shelf, filmId, onConnect, onRe
   const onImport = ({ shelf: from, item, update }: LivLivImportRequest, add = false) => {
     if (importing !== null || ('package' in item && item.package === null)) return
     const tag = `${from}:${item.id}`
-    if (!update) return void onReady(() => during(tag, async () => bench.readyCharacter(await shelf.take(bench, from, item))), add)
+    const [film, { session }] = [bench.film?.id, account]
+    /** Asked for by one who is not signed in any more. */
+    const isLeft = () => from !== 'sample' && account.session !== session
+    if (!update) return void onReady(() => during(tag, async () => {
+      const character = await shelf.take(bench, from, item)
+      if (isLeft()) throw new Error('livliv-account-ended')
+      return bench.readyCharacter(character)
+    }), add)
     during(tag, async () => {
       const character = await shelf.take(bench, from, item)
+      if (isLeft() || bench.film?.id !== film) return
       if (bench.olderOf(character).length > 0) setPendingReplace(character)
     }).catch(onError)
   }

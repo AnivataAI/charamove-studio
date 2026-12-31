@@ -85,6 +85,7 @@ export async function modelWith({ file, raw }: Opened, { feel, worn, swings, ord
 
 /** The file with the changes in it; `version`: the studio's, for the file to say what it was written with. Read again before it is given. */
 export async function written(opened: Opened, changes: Changes, version: string, unpack?: typeof laid): Promise<Uint8Array> {
+  if (opened.rights.keep) throw new Error(opened.rights.keep)
   const { raw, added } = await modelWith(opened, changes, unpack)
   const gone = hiddenIn(opened.file.model, changes.hidden)
   raw.layers = (raw.layers as RawLayer[]).filter(({ id }) => !gone.has(id))

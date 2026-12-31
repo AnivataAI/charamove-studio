@@ -15,7 +15,7 @@ const isRange = (event: SyntheticEvent) => (event.target as HTMLInputElement).ty
 
 /** A slider that is kept once it is let go of: the character is made anew each time. */
 function FeelSlider({ name, value, most, disabled, onChange }: { name: string, value: number, most: number, disabled: boolean, onChange: (value: number) => void }) {
-  const kept = Math.round(value * 100)
+  const kept = Math.round(Math.min(value, most) * 100)
   const [draft, setDraft] = useState<number | null>(null)
   const draftRef = useRef<number | null>(null)
   const box = useRef<HTMLDivElement>(null)

@@ -214,6 +214,7 @@ test('togglePatchesAt + statesOf switch immediately, honor radio groups chronolo
 test('no slider goes past where a character moves more', () => {
   assert.deepEqual(mostFelt(), { turn: 1.5, nod: 2, hair: 2, breath: 2, gaze: 1 })
   assert.equal(mostFelt({ turn: 0.6 }).turn, 2)
+  assert.deepEqual([mostFelt({ turn: 0 }).turn, mostFelt({ turn: 0.9 }).turn], [1, 1.65], 'nothing moves one that does not; else in the steps of a slider')
   // One whose file has it past that moves as its file says.
   assert.equal(mostFelt({ turn: 1.8 }).turn, 1)
   for (const own of [{ turn: 1, gaze: 1 }, { turn: 0.9, gaze: 0.8 }]) {

@@ -158,7 +158,8 @@ export class SignIn<Known extends { ended: boolean }, Ask = void> {
 
   /** What was asked for elsewhere was refused: the sign-in is not good any more. */
   markEnded(): void {
-    if (!signedIn(this.now.known)) return
+    // One who is signing out is out in a moment, which is said then.
+    if (!signedIn(this.now.known) || this.now.busy) return
     this.turn++
     this.session += 1
     this.put({ known: { ...this.now.known, ended: true } })

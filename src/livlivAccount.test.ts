@@ -81,6 +81,22 @@ test('LivLiv sign-in polls until authorized, handles denied/expired/closed, and 
   assert.equal(closed.account.snapshot().problem, 'livliv-account-closed')
 })
 
+test('a refusal that comes while someone signs out does not leave the sign-out undone', async () => {
+  let left = (_: boolean) => {}
+  const { account, rests } = madeAccount({ livlivAccountLeave: () => new Promise(resolve => { left = resolve }) })
+  const signing = account.signIn()
+  await settled()
+  rests[0].go()
+  await signing
+  const { session } = account
+  const leaving = account.leave()
+  assert.equal(account.snapshot().busy, true)
+  account.markEnded()
+  left(true)
+  await leaving
+  assert.deepEqual([account.snapshot().busy, account.snapshot().known, account.session], [false, null, session + 1])
+})
+
 test('LivLiv shelf paginates verbatim, handles null picture/package, revokes object URLs, and handles 401', async () => {
   const cursors: (string | null | undefined)[] = []
   const revoked: string[] = []

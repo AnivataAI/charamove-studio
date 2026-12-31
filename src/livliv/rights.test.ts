@@ -2,7 +2,8 @@ import type { About } from './about.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aboutOf } from './about.ts'
-import { madeOf, sourceOf } from './made.ts'
+import { writeOut } from '../exporting.ts'
+import { madeOf, mayGoOn, sourceOf } from './made.ts'
 import { isMarket, rightsOf, whyNotLivLiv } from './rights.ts'
 
 const about = (more: Partial<About> = {}): About => ({ name: 'Liv', author: null, license: { id: 'LicenseRef-LivLiv-Terms' }, watermark: { kind: 'none', center: true }, ...more })
@@ -37,6 +38,22 @@ test('one had on the Market is not written back, whatever its licence says', () 
   assert.equal(whyNotLivLiv(made({ market: true })), 'livliv-market-locked')
   assert.equal(madeOf(made({ market: true }))!.lost.market, true)
   assert.deepEqual([whyNotLivLiv(made({})), whyNotLivLiv(made({ market: 'yes' }))], [null, null])
+})
+
+test('nor is one that was made before its character was had there', async () => {
+  const hash = 'a'.repeat(64)
+  const told = (from?: object) => ({ characters: async () => [{ hash, about: { name: 'M', author: null, license: null, watermark: { kind: 'none', center: true } }, ...(from && { from }) }] })
+  const wrote = (host: object, source: string) => writeOut(host as never, { manifest: { sourceMasterAssetId: source, anime25dPlayback: {} } } as never, 'M', '/', { what: 'livliv' }, { gone: () => false }).catch((error: Error) => error.message)
+  const market = { shelf: 'market', id: 'maple' }
+  assert.equal(await wrote(told(market), `livliv:${hash}`), 'livliv-market-locked')
+  assert.equal(await wrote(told(market), `livliv:${hash}:hat`), 'livliv-market-locked', 'as it was dressed')
+  assert.notEqual(await wrote(told(), `livliv:${hash}`), 'livliv-market-locked')
+  assert.notEqual(await wrote(told(market), `livliv:${'b'.repeat(64)}`), 'livliv-market-locked')
+})
+
+test('a piece of one had on the Market goes on none that is not', () => {
+  const made = (lost: object) => ({ madeFrom: { format: 'livliv', name: 'M', watermark: { kind: 'none' }, lost } })
+  assert.deepEqual([mayGoOn(made({ market: true }), made({})), mayGoOn(made({ market: true }), made({ market: true })), mayGoOn(made({}), made({}))], [false, true, true])
 })
 
 test('a licence is kept as long as the format lets it be', () => {
