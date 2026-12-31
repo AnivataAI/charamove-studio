@@ -27,6 +27,12 @@ pub(super) struct Session {
     pub(super) unkept: bool,
 }
 
+impl Session {
+    pub(super) fn token(&self) -> Option<String> {
+        self.refresh.clone().or_else(|| self.access.clone())
+    }
+}
+
 pub(super) struct Grant {
     pub(super) access: String,
     refresh: Option<String>,

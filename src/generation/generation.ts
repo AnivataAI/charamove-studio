@@ -36,6 +36,17 @@ export function when(job: Pick<CharacterJob,'created_at'>) {
   return new Date(job.created_at).toLocaleString(undefined, { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })
 }
 
+export function problemOf(action: CharacterRequest['action'], error: unknown): JobProblem {
+  const why = error instanceof Error ? error.message : String(error)
+  if (why === 'account-ended') return 'expired'
+  if (why === 'account-refused 403') return 'forbidden'
+  if (why === 'account-busy') return 'busy'
+  if (why === 'account-transfer-gone') return 'not_found'
+  if (why === 'account-transfer-large') return 'limit'
+  if (why === 'account-transfer-interrupted' || why === 'account-unreachable' || why === 'account-down') return 'offline'
+  return action === 'import' ? 'package' : 'offline'
+}
+
 class Failure {
   readonly problem: Problem
   constructor(problem: Problem) { this.problem = problem }
@@ -114,7 +125,7 @@ export class Generation {
       const why = error instanceof Failure ? error.problem : 'offline'
       if (this.access === 'sync' && (why === 'expired' || why === 'forbidden')) {
         this.drop()
-        this.put({library:[], jobs:[], choices:[], loaded:false, preview:undefined, confirmed:false, more:null, next:null, imported:undefined})
+        this.put({space:undefined, spaces:[], library:[], jobs:[], choices:[], loaded:false, preview:undefined, confirmed:false, more:null, next:null, imported:undefined})
       }
       const unclear = this.state.busy === 'sending' && ['offline','conflict','invalid'].includes(why)
       this.put({ problem: unclear ? 'uncertain' : why })
@@ -192,7 +203,9 @@ export class Generation {
     try {
       for (let offset = 0; offset < file.size; offset += size) {
         const bytes = new Uint8Array(await file.slice(offset,offset+size).arrayBuffer())
-        const chunk = btoa(String.fromCharCode(...bytes))
+        let binary = ''
+        for (let i = 0; i < bytes.length; i += 4096) binary += String.fromCharCode(...bytes.subarray(i, i + 4096))
+        const chunk = btoa(binary)
         const last = offset + bytes.length === file.size
         const result = await this.ask({action:'upload',batch,offset,chunk,last},epoch)
         if (last && result.kind === 'picture') return result.picture

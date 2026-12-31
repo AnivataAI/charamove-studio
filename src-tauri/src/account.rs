@@ -301,10 +301,10 @@ impl Account {
             self.clear_offer();
             session.unkept = false;
             self.upload.lock().expect("upload").clear();
-            let previous=session.access.clone();
+            let previous = session.token();
             let mut known = self.save(session, &mut kept, grant)?;
-            if trying.access!=JobAccess::Basic && let Some(old)=previous && session.access.as_ref()!=Some(&old) {
-                let _=self.ask("logout",Some(&old),None);
+            if trying.access != JobAccess::Basic && let Some(old) = previous && session.token().as_ref() != Some(&old) {
+                let _ = self.ask("logout", Some(&old), None);
             }
             known.avatar_png = picture;
             Ok(Asked::In { known })

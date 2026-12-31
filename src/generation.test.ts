@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Generation, cancellable, type Call } from './generation/generation.ts'
+import { Generation, cancellable, problemOf, type Call } from './generation/generation.ts'
 
 const file = () => new File([new Uint8Array(53280)],'ref.png',{type:'image/png'})
 const job = {
@@ -169,4 +169,48 @@ test('empty workspace grant never falls back to another payer', async () => {
   assert.equal(g.snapshot().problem,'forbidden')
   assert.deepEqual(calls,['workspaces'])
   g.stop()
+})
+
+test('problemOf maps host errors accurately', () => {
+  assert.equal(problemOf('import', 'account-ended'), 'expired')
+  assert.equal(problemOf('list', new Error('account-ended')), 'expired')
+  assert.equal(problemOf('import', 'account-refused 403'), 'forbidden')
+  assert.equal(problemOf('import', 'account-transfer-gone'), 'not_found')
+  assert.equal(problemOf('import', 'account-busy'), 'busy')
+  assert.equal(problemOf('import', 'account-transfer-large'), 'limit')
+  assert.equal(problemOf('import', 'account-transfer-interrupted'), 'offline')
+  assert.equal(problemOf('import', 'account-unreachable'), 'offline')
+  assert.equal(problemOf('import', 'package-newer'), 'package')
+  assert.equal(problemOf('import', 'chara-broken'), 'package')
+  assert.equal(problemOf('list', 'something-else'), 'offline')
+})
+
+test('expired or forbidden sync errors clear selected workspace state', async () => {
+  for (const code of ['expired', 'forbidden'] as const) {
+    let failNext = false
+    const g = new Generation('sync', async request => {
+      if (request.action === 'workspaces') return { kind: 'workspaces', workspaces: [{ id: 'org_p', name: 'Home', personal: true }] }
+      if (request.action === 'library') {
+        if (failNext) return { kind: 'problem', code }
+        return { kind: 'library', next: null, characters: [{ id: 'a'.repeat(32), make: 'bust', model: '1.0', created_at: '2026-12-30T15:00:00Z' }] }
+      }
+      if (request.action === 'models') return models
+      throw new Error('unexpected')
+    })
+    g.start()
+    await tick()
+    assert.equal(g.snapshot().space?.id, 'org_p')
+    assert.equal(g.snapshot().library.length, 1)
+    failNext = true
+    await g.sync()
+    assert.equal(g.snapshot().problem, code)
+    assert.equal(g.snapshot().space, undefined)
+    assert.deepEqual(g.snapshot().spaces, [])
+    assert.deepEqual(g.snapshot().library, [])
+    assert.deepEqual(g.snapshot().jobs, [])
+    assert.deepEqual(g.snapshot().choices, [])
+    assert.equal(g.snapshot().preview, undefined)
+    assert.equal(g.snapshot().confirmed, false)
+    g.stop()
+  }
 })

@@ -2246,8 +2246,6 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
         )}
       </Messages>
       {dropping !== null && <Passing className="dropping">{dropping}</Passing>}
-      {(sheet === 'generation' || sheet === 'library') && <GenerationSheet library={sheet === 'library'} host={host} account={account} onClose={() => setSheet(null)}
-        onNewer={() => void updates.look(true)} onReceived={figure => { setSheet(null); received(figure) }} />}
       {sheet === 'keys' && <ShortcutsSheet onClose={() => setSheet(null)} />}
       {sheet === 'health' && examined && opened && (
         <HealthSheet
@@ -2397,6 +2395,8 @@ export function App({ host, desk, updates, account, shown: onScreen, covered, se
       )}
     </div>
     {/* Beside the workspace, not in it: it opens over the other one too. */}
+    {(sheet === 'generation' || sheet === 'library') && <GenerationSheet library={sheet === 'library'} host={host} account={account} onClose={() => setSheet(null)}
+      onNewer={() => void updates.look(true)} onReceived={figure => { setSheet(null); received(figure) }} />}
     {settings && <SettingsSheet account={account} image={image} busy={!free} version={host.version} updates={updates} onClose={() => onSettings(false)} onLibrary={() => { onSettings(false); setSheet('library') }} />}
     </>
   )

@@ -6,7 +6,7 @@ import { uncut } from '../updates'
 import { Sheet } from '../Sheet'
 import type { Figure, StudioHost } from '../host'
 import type { JobAccess } from './types'
-import { Generation, canGenerate, hasHistory, cancellable, progress, when, type Call } from './generation'
+import { Generation, canGenerate, hasHistory, cancellable, problemOf, progress, when, type Call } from './generation'
 import { words } from './words'
 import './generation.css'
 
@@ -41,13 +41,14 @@ export function GenerationSheet({ account,host,onClose,onReceived,onNewer,librar
         }
         return await host.accountJobs(request,workspace)
       } catch (error) {
-        if (error === 'package-newer') newer.current()
-        const code = error==='account-ended'?'expired':request.action==='import'?'package':'offline'
-        return {kind:'problem',code}
+        const why = error instanceof Error ? error.message : String(error)
+        if (why === 'package-newer') newer.current()
+        if (why === 'account-ended') void account.look()
+        return {kind:'problem',code:problemOf(request.action, why)}
       }
     }
     return new Generation(access,call)
-  },[access,host,grant])
+  },[access,account,host,grant])
   const data = useSyncExternalStore(gen.subscribe,gen.snapshot)
   useEffect(()=>{
     setOption(0)
@@ -58,7 +59,7 @@ export function GenerationSheet({ account,host,onClose,onReceived,onNewer,librar
     return ()=>{ window.removeEventListener('focus',focus); gen.stop() }
   },[gen, entering])
   function authorize() {
-    target.current = 'library'
+    target.current = data.tab
     setEntering('sync')
     void account.signIn('sync')
   }
