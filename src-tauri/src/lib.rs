@@ -286,8 +286,22 @@ async fn account(account: SharedAccount<'_>) -> Result<Option<Known>, String> {
 }
 
 #[tauri::command]
-async fn account_begin(account: SharedAccount<'_>) -> Result<Begun, String> {
-    with_account(account.inner(), Account::begin).await
+async fn account_begin(account: SharedAccount<'_>, access: Option<account::JobAccess>) -> Result<Begun, String> {
+    with_account(account.inner(), move |a|match access {
+        None | Some(account::JobAccess::Basic)=>a.begin(),
+        Some(mode)=>a.begin_for(mode),
+    }).await
+}
+
+#[tauri::command]
+async fn account_jobs(account: SharedAccount<'_>, request:account::CharacterRequest, workspace:Option<String>) -> Result<account::CharacterResult,String> {
+    with_account(account.inner(), move |a| a.workspace_job(request,workspace.as_deref())).await
+}
+
+#[tauri::command]
+async fn account_import_job(account: SharedAccount<'_>, library: Shared<'_>, id:String, workspace:Option<String>) -> Result<Figure,String> {
+    let library=Arc::clone(&library);
+    with_account(account.inner(), move |a| a.import_workspace_job(&library,&id,workspace.as_deref())).await
 }
 
 #[tauri::command]
@@ -735,6 +749,8 @@ pub fn run() {
             account_page,
             account_handoff,
             account_receive,
+            account_jobs,
+            account_import_job,
             repaint_layer,
             export_package,
             export_picture,

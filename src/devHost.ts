@@ -9,6 +9,7 @@ import type { AccountKnown, AgentAnswer, AgentsPresent, Copying, Figure, ImageCh
 /** The image service it was told of: any key does, and what it draws is a stand-in. */
 let painter: ImageChosen | null = null
 let account: AccountKnown | null = null
+let access: import('./generation/types').JobAccess = 'basic'
 
 const ROOT = '/@studio-dev-packages'
 
@@ -127,8 +128,19 @@ export const devHost: StudioHost = {
   imageServiceDisconnect: async () => { painter = null },
   // Allowed by itself after a few seconds.
   account: async () => account,
-  accountBegin: async () => ({ code: 'ABCD-2345', wait: 6 }),
-  accountAsk: async () => ({ state: 'in', known: account = { name: 'Mira', points: 1200, ended: false, mode: 'saved', renew_at: Date.now() / 1000 + 3300 } }),
+  accountBegin: async permission => {
+    access = permission ?? 'basic'
+    return { code: 'ABCD-2345', wait: 6 }
+  },
+  accountJobs: async request => {
+    if (request.action === 'workspaces') return {kind:'workspaces', workspaces:[{id:'org_dev',name:'Mira',personal:true}]}
+    if (request.action === 'library') return {kind:'library',characters:[],next:null}
+    if (request.action === 'models') return {kind:'models',default:'',models:[]}
+    if (request.action === 'list') return {kind:'list',jobs:[],next:null}
+    return {kind:'problem',code:'offline'}
+  },
+  accountImportJob: async () => { throw new Error('account-transfer-unavailable') },
+  accountAsk: async () => ({ state: 'in', known: account = { job_access:access, name: 'Mira', points: 1200, ended: false, mode: 'saved', renew_at: Date.now() / 1000 + 3300 } }),
   accountStop: async () => {},
   accountLook: async () => account,
   accountLeave: async () => {

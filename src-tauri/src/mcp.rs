@@ -50,8 +50,12 @@ impl Link {
         let (read, mut write) = tokio::io::split(stream);
         let (asks, mut asked) = mpsc::unbounded_channel::<Asked>();
         let waiting: Waiting = Arc::new(Mutex::new(Some(HashMap::new())));
+        // A Windows pipe has no half-close. When the last sender goes away, the reader
+        // must also drop its half, otherwise Studio keeps the disconnected client forever.
+        let (writer, mut closed) = oneshot::channel::<()>();
         let hello = line_of(&Hello { link: LINK, client: client.to_owned() });
         tokio::spawn(async move {
+            let _lifetime = writer;
             if write.write_all(&hello).await.is_err() {
                 return;
             }
@@ -66,7 +70,10 @@ impl Link {
         let held = Arc::clone(&waiting);
         tokio::spawn(async move {
             let mut lines = BufReader::new(read).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
+            while let Ok(Some(line)) = tokio::select! {
+                line = lines.next_line() => line,
+                _ = &mut closed => Ok(None),
+            } {
                 let Ok(Answered { id, answer }) = serde_json::from_str(&line) else { break };
                 let waits = held.lock().expect("link lock").as_mut().and_then(|waiting| waiting.remove(&id));
                 if let Some(waits) = waits {

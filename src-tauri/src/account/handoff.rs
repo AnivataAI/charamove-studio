@@ -1,4 +1,4 @@
-//! A figure explicitly sent from the web to this Studio sign-in. No polling, browser path or shared file URL.
+//! Download a selected workspace character or complete a legacy transfer without exposing package URLs.
 
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
@@ -109,24 +109,62 @@ impl Account {
 
     /// Takes the figure that was offered. `tell` has how much of it is here (0–1), and says whether to go on.
     pub fn receive(&self, library: &Library, selection: Selection, tell: &dyn Fn(f64) -> bool) -> Result<Figure, String> {
+        self.download(library, &selection.job_id, Some(&selection), None, tell)
+    }
+
+    #[cfg(test)]
+    pub fn import_job(&self, library: &Library, id: &str) -> Result<Figure, String> {
+        self.import_workspace_job(library, id, None)
+    }
+
+    pub fn import_workspace_job(&self, library: &Library, id: &str, workspace: Option<&str>) -> Result<Figure, String> {
+        if workspace.is_some_and(|id| !job_data::valid_workspace(id)) || !job_data::hex(id, 32) {
+            return Err(INVALID.into());
+        }
+        self.download(library, id, None, workspace, &|_| true)
+    }
+
+    fn download(&self, library: &Library, id: &str, selection: Option<&Selection>, workspace: Option<&str>, tell: &dyn Fn(f64) -> bool) -> Result<Figure, String> {
         let home = self.file.parent().ok_or(INTERRUPTED)?;
-        let (staging, bytes, from) = self.connected(|token, _| {
-            let item = self.offered.lock().expect("account lock").take_if(|item| item.selection == selection).ok_or(EXPIRED)?;
-            if selection.expires_at <= milliseconds() {
-                return Err(EXPIRED.into());
-            }
-            // Create the destination before spending the handoff.
-            sweep(home);
-            let staging = tempfile::Builder::new().prefix(STAGING).tempdir_in(home).map_err(|_| INTERRUPTED)?;
+        let (staging, bytes, from) = self.connected(|token, kept| {
+            let transfer = if let Some(selection) = selection {
+                let item = self.offered.lock().expect("account lock").take_if(|item| &item.selection == selection).ok_or(EXPIRED)?;
+                if selection.expires_at <= milliseconds() {
+                    return Err(EXPIRED.into());
+                }
+                Some(item.transfer)
+            } else {
+                if kept.job_access == JobAccess::Basic || (kept.job_access == JobAccess::Sync) != workspace.is_some() {
+                    return Err("account-refused 403".into());
+                }
+                None
+            };
+            // Only sweep legacy transfers. A library download can still be streaming in another window.
+            let staging = if transfer.is_some() {
+                sweep(home);
+                tempfile::Builder::new().prefix(STAGING).tempdir_in(home)
+            } else {
+                tempfile::tempdir_in(home)
+            }.map_err(|_| INTERRUPTED)?;
             if !tell(0.0) {
                 return Err(STOPPED.into());
             }
-            let url = format!("{}/v1/auth/apps/handoff/{}/receive", self.home, item.transfer);
-            let answer = self.agent.post(url)
-                .config().timeout_global(Some(LONGEST)).timeout_recv_response(Some(ASKING)).timeout_per_read(Some(STALLED)).build()
-                .header("authorization", format!("Bearer {token}"))
-                .header("accept-encoding", "identity")
-                .send_empty().map_err(|_| INTERRUPTED)?;
+            let answer = if let Some(transfer) = transfer {
+                self.agent.post(format!("{}/v1/auth/apps/handoff/{transfer}/receive", self.home))
+                    .config().timeout_global(Some(LONGEST)).timeout_recv_response(Some(ASKING)).timeout_per_read(Some(STALLED)).build()
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("accept-encoding", "identity")
+                    .send_empty()
+            } else {
+                let mut request = self.agent.get(format!("{}/v1/auth/apps/jobs/{id}/package", self.home))
+                    .config().timeout_global(Some(LONGEST)).timeout_recv_response(Some(ASKING)).timeout_per_read(Some(STALLED)).build()
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("accept-encoding", "identity");
+                if let Some(space) = workspace {
+                    request = request.header("x-anivata-workspace", space);
+                }
+                request.call()
+            }.map_err(|_| INTERRUPTED)?;
             match answer.status() {
                 StatusCode::OK => {}
                 StatusCode::NOT_FOUND | StatusCode::GONE => return Err(EXPIRED.into()),
@@ -136,7 +174,7 @@ impl Account {
             Ok((staging, length(answer.headers())?, answer.into_body().into_reader()))
         })?;
         // The account is free again while the figure comes. The file's name comes only from a validated job ID.
-        let path = staging.path().join(format!("Anivata {}.chara", &selection.job_id[..9]));
+        let path = staging.path().join(format!("Anivata {}.chara", &id[..9]));
         let mut file = fs::File::create_new(&path).map_err(|_| INTERRUPTED)?;
         take_all(from, &mut file, bytes, STALLED, tell)?;
         drop(file);

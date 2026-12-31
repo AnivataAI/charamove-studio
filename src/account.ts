@@ -82,7 +82,7 @@ export class Account {
   }
 
   /** Gets a code and waits until it was allowed, refused or ran out. */
-  async signIn(): Promise<void> {
+  async signIn(access?: import('./generation/types').JobAccess): Promise<void> {
     if (this.now.busy || this.now.code !== null) return
     this.dismissHandoff()
     const turn = ++this.turn
@@ -91,7 +91,7 @@ export class Account {
     try {
       await this.beginning?.catch(() => {})
       if (turn !== this.turn) return
-      const begun = this.host.accountBegin()
+      const begun = this.host.accountBegin(access)
       this.beginning = begun
       const { code, wait } = await begun
       // Given up before there was one.

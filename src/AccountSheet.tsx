@@ -10,7 +10,7 @@ import { Button } from './controls'
 import { copy } from './copy'
 import { Sheet } from './Sheet'
 
-export function AccountSheet({ account, onClose }: { account: Account, onClose: () => void }) {
+export function AccountSheet({ account, access, onClose, onAuthorized }: { account: Account, onAuthorized?: () => void, access?: import('./generation/types').JobAccess, onClose: () => void }) {
   const { known, code, busy, problem } = useAccount(account)
   const waiting = code !== null
   const close = () => {
@@ -26,9 +26,12 @@ export function AccountSheet({ account, onClose }: { account: Account, onClose: 
     await account.open('connect')
   }
   const again = () => {
-    void account.signIn()
+    void account.signIn(access)
   }
-  const inside = !busy && code === null && known !== null && !known.ended
+  const inside = !busy && code === null && known !== null && !known.ended && (!access || !problem && known.job_access===access)
+  useEffect(() => {
+    if (inside && onAuthorized) onAuthorized()
+  }, [inside, onAuthorized])
   const failed = !busy && code === null && !inside
   const mood: Mood = inside ? 'glad' : failed ? 'asleep' : waiting ? 'waiting' : 'calm'
   // One that was let in and at once let go has no other reason.
