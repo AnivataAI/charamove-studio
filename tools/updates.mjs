@@ -7,6 +7,7 @@
 // keychain, and is neither printed nor written anywhere.
 
 import { execFileSync } from 'node:child_process'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,6 +38,24 @@ export function latest(version, notes, repository, signed) {
   return { version, notes, pub_date: new Date().toISOString(), platforms }
 }
 
+/**
+ * Whether `signature`, as it goes into `latest.json`, is of `bytes` and of version `version`, by the key whose public half
+ * is `pubkey`, as the app has it: with any other, the app would take no update.
+ */
+export function isSigned(pubkey, signature, bytes, version) {
+  const lines = text => Buffer.from(text, 'base64').toString('utf8').split('\n').map(line => line.trim())
+  const key = Buffer.from(lines(pubkey)[1] ?? '', 'base64')
+  const [, signed, comment = '', whole = ''] = lines(signature)
+  const own = Buffer.from(signed ?? '', 'base64')
+  // Two letters for the kind, eight bytes that name the key, then the key or the signature.
+  if (key.length !== 42 || own.length !== 74 || own.toString('latin1', 0, 2) !== 'ED' || !own.subarray(2, 10).equals(key.subarray(2, 10))) return false
+  const by = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: key.subarray(10).toString('base64url') }, format: 'jwk' })
+  const told = comment.replace(/^trusted comment: /, '')
+  return verify(null, createHash('blake2b512').update(bytes).digest(), by, own.subarray(10))
+    && verify(null, Buffer.concat([own.subarray(10), Buffer.from(told)]), by, Buffer.from(whole, 'base64'))
+    && told.split('\t').includes(`version:${version}`)
+}
+
 function main([folder, notes]) {
   if (!folder) throw new Error('Usage: node tools/updates.mjs <folder> [notes.md]')
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -48,7 +67,9 @@ function main([folder, notes]) {
     if (!name.includes(version) && !name.endsWith('.app.tar.gz')) throw new Error(`${name} is not of version ${version}`)
     const file = resolve(folder, name)
     execFileSync(process.execPath, [join(root, 'node_modules/@tauri-apps/cli/tauri.js'), 'signer', 'sign', '--app-version', version, file], { env, stdio: ['ignore', 'ignore', 'inherit'] })
-    return { name: basename(file), signature: readFileSync(`${file}.sig`, 'utf8').trim() }
+    const signature = readFileSync(`${file}.sig`, 'utf8').trim()
+    if (!isSigned(plugins.updater.pubkey, signature, readFileSync(file), version)) throw new Error(`${name} was not signed with the key the app updates by`)
+    return { name: basename(file), signature }
   })
   const told = latest(version, notes ? readFileSync(notes, 'utf8').trim() : '', repository, signed)
   writeFileSync(join(folder, 'latest.json'), `${JSON.stringify(told, null, 2)}\n`)

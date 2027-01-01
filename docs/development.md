@@ -141,12 +141,16 @@ The `release` workflow builds installers for macOS (Apple silicon and Intel), Wi
 
 ### Updates
 
-The app looks for a newer version in the latest release of this repository (`plugins.updater` in `src-tauri/tauri.conf.json`) and takes only what is signed with the key whose public half is there. The signature covers the version number too. The private half is with the maintainer; without it, installed copies cannot be updated.
+The app looks for a newer version in the latest release of this repository (`plugins.updater` in `src-tauri/tauri.conf.json`) and takes only what is signed with the key whose public half is there. The signature covers the version number too. The private half is with the maintainer, and in the secret `TAURI_SIGNING_PRIVATE_KEY` of the `release-signing` environment on GitHub; without it, installed copies cannot be updated.
 
 To release a version:
 
 1. Set it in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and push the tag `v<version>`.
-2. Download the draft release's files into a folder and run `node tools/updates.mjs <folder> [notes.md]`. It signs the installers and writes `latest.json`, with the notes the app shows.
-3. Upload the `.sig` files and `latest.json` to the draft, and publish it. From then on the app offers it.
+2. Once the draft release has all installers, run the `sign` workflow on `main` with the version and the notes the app shows, and approve it. It signs the installers and uploads the `.sig` files and `latest.json` to the draft. `main` must still be at that version.
+3. Publish the draft. From then on the app offers it.
+
+To sign on your own computer instead, download the draft's files into a folder, run `node tools/updates.mjs <folder> [notes.md]`, and upload the `.sig` files and `latest.json`.
+
+The `release-signing` environment (Settings › Environments) must have a required reviewer and allow only the `main` branch. Set that up before the secret: a workflow that names an environment which does not exist makes one without any protection.
 
 A build of your own that is given to others should name its own `endpoints` and `pubkey`, or an empty list of endpoints: then it neither looks nor mentions updates.
