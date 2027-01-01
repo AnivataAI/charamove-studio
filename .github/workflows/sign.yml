@@ -1,0 +1,62 @@
+name: sign
+# Signs the installers in a version's draft release for updating from within the app, and puts the signatures and
+# `latest.json` beside them. It does not publish the draft. The private key is a secret of the `release-signing`
+# environment, which a maintainer has to approve each time; only the step that signs is given it.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as in src-tauri/tauri.conf.json (0.2.0)
+        required: true
+      notes:
+        description: What is new, as the app shows it (one line, plain text)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency: sign
+
+jobs:
+  sign:
+    # What signs is what was reviewed: never the code of a tag or another branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    permissions:
+      # To see the draft and upload into it.
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # By commit: a tag of theirs can be moved.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Download the draft's installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          here=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "$here" != "$VERSION" ]; then echo "::error::main is at $here, not $VERSION"; exit 1; fi
+          if [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" != true ]; then echo "::error::v$VERSION is not a draft release"; exit 1; fi
+          gh release download "v$VERSION" --dir "$RUNNER_TEMP/files"
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+      - name: Sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then echo "::error::The release-signing environment has no TAURI_SIGNING_PRIVATE_KEY"; exit 1; fi
+          node tools/updates.mjs "$RUNNER_TEMP/files" "$RUNNER_TEMP/notes.md"
+      - name: Upload the signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$VERSION" "$RUNNER_TEMP"/files/*.sig "$RUNNER_TEMP/files/latest.json" --clobber
