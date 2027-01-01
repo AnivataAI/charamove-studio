@@ -19,7 +19,7 @@
 
 Charamove Studio works with **figures**: flat drawings split into layers, which can turn their head, blink and speak, and whose hair and clothes swing as they move. You can change what a figure wears, correct how it moves, and put it in a video or a game. The work is done on your own computer and needs no account. It uses the network only to check for a newer version and for services you choose to connect.
 
-> **Pre-release (0.1.1).** You need an existing figure to use the app, and none is included yet; see [Get a figure](#get-a-figure). Project files and behaviour may still change.
+> **Pre-release (0.2.0).** You need an existing figure to use the app, and none is included yet; see [Get a figure](#get-a-figure). Project files and behaviour may still change.
 
 ## What you can do
 
