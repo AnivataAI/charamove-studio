@@ -36,5 +36,6 @@ export function rightsOf(about: About, from?: CharacterFrom): Rights {
 /** Why the figure with this `playback` may not be written as a LivLiv character: by the one it was made of. */
 export function whyNotLivLiv(playback: object): Refusal | null {
   const made = madeOf(playback)
+  if (made?.lost.market) return 'livliv-market-locked'
   return made && rightsOf(made.about).export
 }

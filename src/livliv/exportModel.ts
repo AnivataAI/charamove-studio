@@ -83,7 +83,9 @@ export function anchorsOf(playback: Pick<Anime25DPlayback, 'anchors' | 'pixelCan
     anchors: {
       head: { cx: round2(face.cx), cy: round2(face.cy - height * 0.05), rx: round2(width * 0.55), ry: round2(height * 0.65) },
       face: roundBox(face),
-      neck_y: round2(neckBottom),
+      // LivLiv's is where the head meets the neck, a figure's where the neck ends: as ./convert.ts has it, the other way.
+      // Never up in her face, however short the neck: theirs begin within a tenth of it from the chin.
+      neck_y: round2(Math.max(face.y1 - 0.15 * height, neckBottom - 0.24 * height)),
       top_y: round2(Math.min(drawn[1], face.y0)),
       bottom_y: round2(Math.max(drawn[3], groundY ?? playback.pixelCanvas.height)),
       hair_root_y: round2(hair?.[0] ?? Math.max(0, face.y0 - height * 0.35)),

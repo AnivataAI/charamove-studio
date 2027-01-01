@@ -1,3 +1,4 @@
+import type { StudioHost } from '../host.ts'
 import type { Picture } from './picture.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -5,6 +6,7 @@ import { test } from 'node:test'
 import { inflateSync } from 'node:zlib'
 import { modelFiles, packageModelJson } from '@livliv-dev/player'
 import { readModel } from '@livliv-dev/player/runtime'
+import { writeOut } from '../exporting.ts'
 import { exportToLivLiv } from './exportLivLiv.ts'
 import { readLivLiv } from './read.ts'
 import { encodePng, findZipRoot, parseZip, patchZip, readZipEntry, writeZip, zipFileView } from './zip.ts'
@@ -134,6 +136,15 @@ test('real Charamove test-figure exports to a valid LivLiv v4 package readable b
   const liv = await readLivLiv(new Blob([bytes as Uint8Array<ArrayBuffer>]))
   assert.equal(liv.about.name, 'TestFigure')
   assert.equal(liv.about.watermark.kind, 'none')
+  // A picture of her at rest is the format's cover; its preview is a moving one.
+  assert.ok(files.has('cover.png'))
+  assert.equal((JSON.parse(await files.get(at!)!.text()) as { files: Record<string, string> }).files.cover, 'cover.png')
+  // Where the head meets the neck, not where the neck ends.
+  const { face, mouth, neckBottom } = manifest.anime25dPlayback.anchors
+  const neck = (model.anchors as { neck_y: number }).neck_y
+  const height = face.y1 - face.y0
+  assert.ok(neck > mouth.y1 && neck < neckBottom)
+  assert.ok(Math.abs(neck - Math.max(face.y1 - 0.15 * height, neckBottom - 0.24 * height)) < 0.01)
 })
 
 test('real Charamove bake-figure with gesture arms and partProfile exports cleanly with honest loss accounting', async () => {
@@ -202,6 +213,80 @@ test('v9 removable pieces become LivLiv 4.3 toggles, partProfile chains become r
     assert.deepEqual(Object.keys(fields).sort(), ['back_hair', 'hair', 'head'])
     assert.notEqual(fields.back_hair, fields.hair)
   }
+})
+
+test('what is seen for a moment only is not laid into her', async () => {
+  const manifest = JSON.parse(readFileSync(FIXTURE('src/fixtures/test-figure/manifest.json'), 'utf8'))
+  const atlas = decodePngNode(readFileSync(FIXTURE('src/fixtures/test-figure/atlas.png')))
+  const base = manifest.anime25dPlayback
+  const plain = await exportToLivLiv(base, atlas, 'Fig')
+  const hair = base.layers.find(({ role }: { role: string }) => role === 'front-hair') ?? base.layers[0]
+  for (const [role, fade] of [['eyelash', 'eyeClose'], ['facedetail', 'eyeClose'], ['facedetail', 'accentBlush'], ['eyewhite', 'mouthOpen'], ['facedetail', 'eyeOpen'], ['facedetail', 'mouthClose']]) {
+    const side = role.startsWith('eye') ? { side: 'L' } : {}
+    const { model, bytes, report } = await exportToLivLiv({ ...base, layers: [...base.layers, { ...hair, name: `odd:${role}`, role, group: 'head', depth: 1.2, fade, ...side }] }, atlas, 'Fig')
+    assert.deepEqual(model.layers, plain.model.layers, `${role} ${fade}`)
+    assert.equal(bytes.length, plain.bytes.length, `${role} ${fade}`)
+    assert.equal(report.lost.faces, plain.report.lost.faces + 1, 'and is told to be left out')
+  }
+  // Nor is what a character of LivLiv's has for a face of its own, where it is not seen for that one.
+  const ofLivLiv = { ...base, madeFrom: { format: 'livliv', name: 'M', watermark: { kind: 'none' } } }
+  const own = await exportToLivLiv(ofLivLiv, atlas, 'Fig')
+  const odd = [['eye-squeeze', 'mouthClose', 'L'], ['eye-squeeze', 'mouthClose', 'R'], ['mouth-maniac', 'eyeOpen'], ['eyelash', 'angerMark', 'L'], ['eye-squeeze', 'angerMark', 'L'], ['eye-squeeze', null, 'L'], ['eye-squeeze', undefined, 'R'], ['mouth-maniac', null], ['mouth-maniac', undefined]]
+  const { model, report } = await exportToLivLiv({ ...ofLivLiv, layers: [...base.layers, ...odd.map(([role, fade, side], index) => ({ ...hair, name: `odd:${index}`, role, group: 'head', depth: 1.2, fade, side }))] }, atlas, 'Fig')
+  assert.deepEqual([model.layers, report.kept.faces, report.lost.faces], [own.model.layers, own.report.kept.faces, own.report.lost.faces + odd.length])
+})
+
+test('the shell is told what a figure was made of, and what it refuses is not written', async () => {
+  const manifest = JSON.parse(readFileSync(FIXTURE('src/fixtures/test-figure/manifest.json'), 'utf8'))
+  const atlas = decodePngNode(readFileSync(FIXTURE('src/fixtures/test-figure/atlas.png')))
+  const { fetch } = globalThis
+  Object.assign(globalThis, {
+    fetch: async () => ({ blob: async () => null }),
+    createImageBitmap: async () => ({ ...atlas, close: () => {} }),
+    OffscreenCanvas: class { getContext = () => ({ drawImage: () => {}, getImageData: () => atlas }) },
+  })
+  const [had, asked]: [string, (string | null)[]] = ['a'.repeat(64), []]
+  const host = {
+    exportLivLiv: async (_dir: string, name: string, _zip: Uint8Array, of: string | null) => {
+      asked.push(of)
+      if (of === had) throw new Error('livliv-market-locked')
+      return name
+    },
+  } as unknown as StudioHost
+  const wrote = (sourceMasterAssetId: string) => writeOut(host, { id: 'v', manifest: { ...manifest, sourceMasterAssetId }, playback: manifest.anime25dPlayback, atlasUrl: '' }, 'Fig', '/', { what: 'livliv' }, { gone: () => false })
+  try {
+    await assert.rejects(wrote(`livliv:${had}`), /livliv-market-locked/)
+    await assert.rejects(wrote(`livliv:${had}:hat=0`), /livliv-market-locked/, 'as it was dressed')
+    assert.deepEqual([await wrote('portrait'), await wrote(`livliv:${'b'.repeat(64)}`), asked], ['Fig', 'Fig', [had, had, null, 'b'.repeat(64)]])
+  } finally {
+    Object.assign(globalThis, { fetch })
+    for (const name of ['createImageBitmap', 'OffscreenCanvas']) Reflect.deleteProperty(globalThis, name)
+  }
+})
+
+test('no more can be taken off than the format has room for; the rest stays on', async () => {
+  const manifest = JSON.parse(readFileSync(FIXTURE('src/fixtures/test-figure/manifest.json'), 'utf8'))
+  const atlas = decodePngNode(readFileSync(FIXTURE('src/fixtures/test-figure/atlas.png')))
+  const base = manifest.anime25dPlayback
+  const names = Array.from({ length: 70 }, (_, index) => `headwear:pin${index}`)
+  const { bytes, report } = await exportToLivLiv({
+    ...base,
+    kind: 'myriad-figure',
+    version: 9,
+    credits: [{ name: 'Anime2.5DRig' }],
+    layers: [...base.layers, ...['headwear:hat', ...names].map((name, index) => ({ ...base.layers[0], name, role: 'headwear', group: 'head', depth: 1.1 + index / 100, piece: name }))],
+    pieces: {
+      version: 1,
+      pieces: [
+        { id: 'headwear:hat', label: 'Hat', kind: 'accessory', hiddenComplete: true, source: 'human' },
+        ...names.map(id => ({ id, label: id, kind: 'accessory', over: ['headwear:hat'], source: 'human' })),
+      ],
+    },
+  }, atlas, 'Pins')
+  assert.equal(report.kept.toggles, 64)
+  const { model } = await readLivLiv(new Blob([bytes as Uint8Array<ArrayBuffer>]))
+  assert.equal(model.toggles?.length, 64)
+  assert.equal(model.layers.filter(({ id }) => id.includes('pin')).length, 70)
 })
 
 test('policy gates refuse exporting Market, CC-ND, or unknown-watermark figures to .livliv and preserve permissive provenance', async () => {

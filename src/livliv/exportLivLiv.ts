@@ -17,6 +17,7 @@ import { keyformsOf } from './exportTurns.ts'
 import { isOfLivLiv, madeOf } from './made.ts'
 import { blank, cutTo, drawnBox, drawnOver, faded, joined, resized, softly, trimmed } from './picture.ts'
 import { whyNotLivLiv } from './rights.ts'
+import { MOST_TOGGLES } from './toggles.ts'
 import { encodePng, writeZip } from './zip.ts'
 
 type Playback = Anime25DPlayback & { editRecord?: unknown, editBase?: string }
@@ -74,8 +75,15 @@ type Viseme = (typeof MOUTHS)[keyof typeof MOUTHS]
 const INSTEAD: Record<'closed' | 'half' | 'open', Viseme[]> = { closed: [], half: ['round', 'open', 'wide', 'closed'], open: ['wide', 'round', 'half', 'closed'] }
 const GESTURES = new Set(['arm-variant', 'arm-variant-hand'])
 const ON_BODY = new Set(['topwear', 'bottomwear', 'legwear', 'footwear', 'collar-back', 'collar-front', 'neck', 'neckwear', 'handwear', 'wings', 'tail'])
-/** What is drawn for one moment only and that LivLiv's player asks for itself: her eyes, her mouths, a blush. */
-const ASKED_THERE = new Set<string | null>(['eyeOpen', 'eyeClose', 'mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow', 'accentBlush'])
+/** What is drawn for one moment only and that LivLiv's player asks for itself, by when it is seen: her eyes, her mouths, a blush. */
+const ASKED_THERE: Partial<Record<string, string>> = {
+  'eyewhite': 'eyeOpen', 'irides': 'eyeOpen', 'eyelash': 'eyeOpen', 'eye-close': 'eyeClose', 'eye-close2': 'eyeClose',
+  'mouth-close': 'mouthClose', 'mouth-open': 'mouthOpen', 'mouth-wide': 'mouthWide', 'mouth-round': 'mouthRound', 'mouth-narrow': 'mouthNarrow',
+  'accent-blush': 'accentBlush',
+}
+
+/** The laugh there is of a character of LivLiv's, by when it is seen (./convert.ts). */
+const LAUGHS: Partial<Record<string, string>> = { 'eye-squeeze': 'eyeSqueeze', 'mouth-maniac': 'mouthManiac' }
 
 const SIDES = ['L', 'R'] as const
 /** The largest side a picture may have. */
@@ -172,11 +180,12 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
     const { role, fade = null, name } = layer
     if (spare.has(name)) continue
     const face = ofLivLiv ? FACE_OF_FADE.get(fade) : undefined
-    const laughs = ofLivLiv && (role === 'eye-squeeze' || role === 'mouth-maniac')
     if (GESTURES.has(role)) { gestures.push(layer); continue }
     // Hair drawn once more over such a face hides her own brows; there they go out by themselves.
-    if (face && role !== 'facedetail') continue
-    if (fade !== null && !ASKED_THERE.has(fade) && !face && !laughs) { others.push(layer); continue }
+    if (face && role === 'front-hair') continue
+    // Any other that comes and goes is for a moment LivLiv has nothing for; a laugh that does not is none.
+    const isOdd = ofLivLiv && role in LAUGHS ? LAUGHS[role] !== fade : fade !== null && ASKED_THERE[role] !== fade && !(face && role === 'facedetail')
+    if (isOdd) { others.push(layer); continue }
     const cut = cutOf(atlas, layer, W, H)
     if (!cut) continue
     // An iris is cut by the white of its eye wherever it goes (addEye).
@@ -225,7 +234,8 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
   const complete = new Set(table.filter(({ hiddenComplete }) => hiddenComplete === true).map(({ id }) => id))
   const covered = new Set(table.flatMap(({ over = [] }) => over))
   const loose = table.filter(({ id, kind, over = [] }) => kind !== 'body' && !covered.has(id) && over.length > 0 && over.every(under => complete.has(under)) && steps.some(step => step.of === 'layer' && step.layer.piece === id))
-  const pieceToggles = new Map(loose.map((piece) => {
+  // The format has room for so many; what is past them stays on.
+  const pieceToggles = new Map(loose.slice(0, MOST_TOGGLES).map((piece) => {
     const label = lineOf(piece.label, 48) || piece.id
     return [piece.id, { id: idOf(piece.id, usedIds, 'toggle'), default: true, label: { en: label, zh: label } }] as const
   }))
@@ -342,7 +352,7 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
   const keyforms = keyformsOf(turnKeyforms, W, H, hair.filter(({ group }) => group === 'hair_back').map(({ id }) => id))
   if (keyforms) entries.push({ name: 'keyforms.json', data: textOf(keyforms) })
   const share = Math.min(1, PREVIEW / Math.max(W, H))
-  entries.push({ name: 'preview.png', data: await encodePng(resized(laidOn([0, 0, W, H], ...seen), Math.max(1, Math.round(W * share)), Math.max(1, Math.round(H * share)))) })
+  entries.push({ name: 'cover.png', data: await encodePng(resized(laidOn([0, 0, W, H], ...seen), Math.max(1, Math.round(W * share)), Math.max(1, Math.round(H * share)))) })
 
   const toggles = [...pieceToggles.values()]
   const model: Record<string, unknown> = {
@@ -351,7 +361,7 @@ export async function exportToLivLiv(document: object, atlas: Picture, name: str
     ...(stands && { requires: ['full_body'] }),
     name: lineOf(name || source?.about.name || '', 64) || 'Charamove',
     meta: metaOf(source?.about ?? null, source?.terms ?? null),
-    files: { preview: 'preview.png', ...(keyforms && { keyforms: 'keyforms.json' }) },
+    files: { cover: 'cover.png', ...(keyforms && { keyforms: 'keyforms.json' }) },
     canvas: [W, H],
     anchors: found,
     tuning: { turn: 1, nod: 1, hair: 1, blink: 1, expr: 1, mouth: 1, breath: 1 },

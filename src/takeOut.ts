@@ -7,14 +7,17 @@ import type { StudioHost, Taken } from './host'
 import { Anime25DBasicDriving, Anime25DStage } from '@charamove/player'
 import { armless } from './binding.ts'
 import { kept, MOST_CHAINS } from './chains.ts'
+import { mayTake } from './livliv/take.ts'
 import { layersToAsk } from './newPiece.ts'
 
 /**
- * Takes `target` out of package `id`, whose manifest is `manifest`. A piece split out of a garment swings by bones the
+ * Takes `target` out of package `id`, whose manifest is `manifest`, for the figure whose manifest is `onto`; refused
+ * (`livliv-stays-on`) where it may not go there. A piece split out of a garment swings by bones the
  * package does not have: the player works them out from what the piece is there (docs/format.md §5.10.1), and on
  * another figure it would only swing whole. They are asked of the player, and go with it. `whole`: they could not be.
  */
-export async function takenWithBones(host: StudioHost, id: string, manifest: Record<string, unknown>, target: string): Promise<Taken & { whole?: boolean }> {
+export async function takenWithBones(host: StudioHost, id: string, manifest: Record<string, unknown>, target: string, onto: Record<string, unknown>): Promise<Taken & { whole?: boolean }> {
+  if (!await mayTake(host, manifest, onto)) throw new Error('livliv-stays-on')
   const taken = await host.takePiece(id, target)
   const layers = layersToAsk(manifest.anime25dPlayback as Playback, target)
   if (layers.length === 0) return taken

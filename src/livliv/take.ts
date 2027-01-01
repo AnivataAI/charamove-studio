@@ -3,9 +3,9 @@
 
 import type { Figure, StudioHost } from '../host.ts'
 import type { About } from './about.ts'
-import type { Lost } from './made.ts'
+import type { Lost, MadeFrom } from './made.ts'
 import type { LivLivFile } from './read.ts'
-import { termsOf } from './made.ts'
+import { mayGoOn, termsOf } from './made.ts'
 
 /** A file on this computer, or a character that is kept here for films already. */
 export type Whence = { path: string } | { hash: string }
@@ -35,10 +35,30 @@ export const readFrom = (host: StudioHost, whence: Whence): Promise<Read> => inT
   }
 })
 
+/** Whether the character with this file was ever had on LivLiv's Market, as far as is known on this computer. */
+export const isHadOnMarket = async (host: Pick<StudioHost, 'hadOnMarket'>, hash: string): Promise<boolean> => (await host.hadOnMarket()).includes(hash)
+
+/** The hash of the LivLiv character the figure with this `manifest` was made of; null for any other figure. */
+export const madeOfHash = ({ sourceMasterAssetId }: Record<string, unknown>): string | null => /^livliv:([0-9a-f]{64})/.exec(String(sourceMasterAssetId))?.[1] ?? null
+
+/**
+ * Whether a piece of the figure `from` may go on the figure `onto`, both as their manifests are (./made.ts: mayGoOn). One
+ * made before its character was had on the Market does not say so itself.
+ */
+export async function mayTake(host: Pick<StudioHost, 'hadOnMarket'>, from: Record<string, unknown>, onto: Record<string, unknown>): Promise<boolean> {
+  if (!mayGoOn(from.anime25dPlayback as object, onto.anime25dPlayback as object)) return false
+  const [one, other] = [madeOfHash(from), madeOfHash(onto)]
+  if (one === null || one === other) return true
+  const had = await host.hadOnMarket()
+  return had.includes(one) === (other !== null && had.includes(other))
+}
+
 /** `signal` ends it, as long as the figure is not being put in the library yet. */
 export async function takeAsFigure(host: StudioHost, { hash, file }: Read, signal?: AbortSignal, chosenToggles?: Readonly<Record<string, boolean>>): Promise<Taken> {
   const { figureOf } = await import('./figure.ts')
   const { manifest, atlas, about, lost } = await figureOf(file, hash, signal, chosenToggles)
+  const { madeFrom } = manifest.anime25dPlayback as { madeFrom?: MadeFrom }
+  if (madeFrom && await isHadOnMarket(host, hash)) madeFrom.lost.market = true
   const before = new Set((await host.figures()).map(({ key }) => key))
   signal?.throwIfAborted()
   const figure = await host.importMade(about.name, manifest, atlas)

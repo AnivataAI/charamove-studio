@@ -10,7 +10,7 @@ import { Button, Field, IconButton, Segments, Select, Slider } from '../../contr
 import { copy } from '../../copy'
 import { Icon } from '../../Icon'
 import { ToggleChoices } from '../ToggleChoices'
-import { FEEL_MOST, FEELS, nextToggles, statesOf, togglesOf } from '../toggles'
+import { FEEL_MOST, FEELS, mostFelt, nextToggles, statesOf, togglesOf } from '../toggles'
 import { changed, DEEPEST, hiddenIn, put, settled, SWINGS } from './changes'
 import { said } from './copy'
 import { layerName, LayerList } from './LayerList'
@@ -69,6 +69,7 @@ function Moves({ opened: { file: { model } }, edited: { now }, onEdit }: { opene
   const [picked, setPicked] = useState('')
   const chain = chains.find(({ id }) => id === picked)?.id ?? chains[0]?.id
   const slots = togglesOf(model)
+  const most = mostFelt(model.tuning)
   const swing = (name: Swing, percent: number) => onEdit(edited => {
     const { swings } = edited.now
     const of = put(swings[chain] ?? {}, name, percent / PERCENT, 1)
@@ -77,8 +78,8 @@ function Moves({ opened: { file: { model } }, edited: { now }, onEdit }: { opene
   return (
     <>
       <Field name={words.livlivFeel}>
-        {FEELS.map(name => (
-          <Slider key={name} name={words.livlivFeels[name]} value={Math.round((now.feel[name] ?? 1) * PERCENT)} min={0} max={FEEL_MOST * PERCENT} middle
+        {FEELS.filter(name => most[name] > 0).map(name => (
+          <Slider key={name} name={words.livlivFeels[name]} value={Math.round(Math.min(now.feel[name] ?? 1, most[name]) * PERCENT)} min={0} max={Math.round(most[name] * PERCENT)} middle={PERCENT}
             onChange={percent => onEdit(edited => changed(edited, { feel: put(edited.now.feel, name, percent / PERCENT, 1) }, `feel ${name}`))} />
         ))}
       </Field>

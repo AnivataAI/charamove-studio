@@ -41,6 +41,9 @@ const ROOT = '/@studio-dev-packages'
 const made = new Map<string, Blob>()
 
 /** Figures the page made of LivLiv characters, for as long as it is open. */
+/** Where on LivLiv's Market a character was had, by its hash. */
+const market = new Map<string, Character['from']>()
+const refuseMarket = (of: string | null) => { if (of !== null && market.has(of)) throw new Error('livliv-market-locked') }
 const converted = new Map<string, { manifest: Record<string, unknown>, atlas: string }>()
 
 /** What figures were renamed or taken off the list, for as long as the page is open. */
@@ -143,7 +146,8 @@ export const devHost: StudioHost = {
   },
   exportEngineBundle: async () => { throw new Error('needs the desktop app') },
   exportPicture: async () => { throw new Error('needs the desktop app') },
-  exportLivLiv: async (_dir, name, zip) => {
+  exportLivLiv: async (_dir, name, zip, of) => {
+    refuseMarket(of)
     ;(globalThis as { madeLivLiv?: Blob }).madeLivLiv = new Blob([zip.slice()], { type: 'application/octet-stream' })
     return `${name}.livliv`
   },
@@ -331,7 +335,8 @@ export const devHost: StudioHost = {
   },
   characters: async () => [...characters.values()],
   importCharacter: async path => (await devHost.importMedia(path)).hash,
-  importCharacterBytes: async bytes => {
+  importCharacterBytes: async (bytes, of) => {
+    refuseMarket(of)
     const copy = bytes.slice()
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', copy))].map(byte => byte.toString(16).padStart(2, '0')).join('')
     media.set(hash, copy.buffer)
@@ -343,18 +348,16 @@ export const devHost: StudioHost = {
     return raw.slice(0)
   },
   keepCharacter: async character => {
-    const existing = characters.get(character.hash)
-    // Match Rust `Characters::keep`: never downgrade existing Market shelf provenance on local re-import.
-    if (existing?.from?.shelf === 'market' && character.from?.shelf !== 'market') {
-      characters.set(character.hash, { ...character, from: existing.from })
-    } else {
-      characters.set(character.hash, character)
-    }
+    // As the shell does (src-tauri/src/characters.rs): one had on the Market stays told so, also once it was taken away.
+    if (character.from?.shelf === 'market') market.set(character.hash, character.from)
+    const from = market.get(character.hash)
+    characters.set(character.hash, from ? { ...character, from } : character)
   },
   removeCharacter: async hash => {
     if ([...films.values()].some(({ film }) => [film, ...film.others ?? []].some(({ figure }) => figure?.package === hash))) throw new Error('livliv-used')
     characters.delete(hash)
   },
+  hadOnMarket: async () => [...market.keys()],
   keptScenes: async () => scenes,
   keepScene: async scene => {
     const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(scene))))].map(byte => byte.toString(16).padStart(2, '0')).join('')

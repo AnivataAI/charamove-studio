@@ -10,7 +10,7 @@ import type { Box, Leans } from './camera.ts'
 import type { Who } from './cast.ts'
 import type { Shown } from './compose.ts'
 import type { Brand } from '../livliv/sign.ts'
-import type { OwnFace, ToggleSlot } from '../livliv/toggles.ts'
+import type { Feel, OwnFace, ToggleSlot } from '../livliv/toggles.ts'
 import type { Film, Part, Segment } from './document.ts'
 import { FigurePlayer, resolveFigureLight } from '@charamove/player'
 import { LEANS } from './camera.ts'
@@ -97,6 +97,8 @@ export interface Can {
   without: readonly Lack[]
   own?: readonly OwnFace[]
   toggles?: readonly ToggleSlot[]
+  /** The most each part of how it moves can be set to. */
+  felt?: Readonly<Record<Feel, number>>
 }
 
 /** Why a segment does nothing: there is nothing for it in them; the light of the film does not fall on them; or they have no such face, or toggle, of their own. */

@@ -282,8 +282,11 @@ export interface StudioHost {
   exportEngineBundle(id: string, dir: string, name: string, zip: boolean, framesSession?: string): Promise<string>
   /** Writes a PNG named after the figure in `dir`; gives where. */
   exportPicture(dir: string, name: string, png: Uint8Array): Promise<string>
-  /** Writes a `.livliv` v4 package named after the figure in `dir`; gives where. */
-  exportLivLiv(dir: string, name: string, zip: Uint8Array): Promise<string>
+  /**
+   * Writes a `.livliv` v4 package named after the figure in `dir`; gives where. `of`: the character it was made of, by its
+   * hash, or null. Refused (`livliv-market-locked`) of one that was ever had on LivLiv's Market.
+   */
+  exportLivLiv(dir: string, name: string, zip: Uint8Array, of: string | null): Promise<string>
   /** Makes the package a layer is drawn over on: `record` applied, kept until the next is made. */
   layGround(key: string, record: EditRecord): Promise<string>
   /** Makes the package a figure is changed on while something is split off her: `record`, those steps alone, applied; kept until the next is made. */
@@ -363,12 +366,14 @@ export interface StudioHost {
   characters(): Promise<Character[]>
   /** Copies the character's file at `path` in, by its content; gives its SHA-256. It is one of `characters` once `keepCharacter` says what it is. */
   importCharacter(path: string): Promise<string>
-  /** Stores raw `.livliv` bytes generated/saved by the page into the local character shelf; gives its SHA-256. */
-  importCharacterBytes(bytes: Uint8Array): Promise<string>
+  /** Stores raw `.livliv` bytes generated/saved by the page into the local character shelf; gives its SHA-256. `of`, and refused, as for `exportLivLiv`. */
+  importCharacterBytes(bytes: Uint8Array, of: string): Promise<string>
   characterBytes(hash: string): Promise<ArrayBuffer>
   keepCharacter(character: Character): Promise<void>
   /** Refused while a film kept here has it, or had. */
   removeCharacter(hash: string): Promise<void>
+  /** The characters that were ever had on LivLiv's Market, by their hashes: those that are not here any more too. */
+  hadOnMarket(): Promise<string[]>
   /** The scenes kept apart from the films (./scenes/kept.ts), the one kept last first. */
   keptScenes(): Promise<{ id: string, scene: unknown }[]>
   /** Keeps one; gives its id, the same for the same. */
@@ -476,8 +481,8 @@ export const desktopHost: StudioHost = {
   exportPicture: (dir, name, png) => invoke('export_picture', png, {
     headers: { 'x-picture': inHeader([dir, name]) },
   }),
-  exportLivLiv: (dir, name, zip) => invoke('export_livliv', zip, {
-    headers: { 'x-livliv': inHeader([dir, name]) },
+  exportLivLiv: (dir, name, zip, of) => invoke('export_livliv', zip, {
+    headers: { 'x-livliv': inHeader([dir, name, of]) },
   }),
   layGround: (key, record) => invoke('lay_ground', { key, record }),
   layCut: (key, record) => invoke('lay_cut', { key, record }),
@@ -543,10 +548,11 @@ export const desktopHost: StudioHost = {
   },
   characters: () => invoke('characters'),
   importCharacter: path => invoke('import_character', { path }),
-  importCharacterBytes: bytes => invoke('import_character_bytes', bytes),
+  importCharacterBytes: (bytes, of) => invoke('import_character_bytes', bytes, { headers: { 'x-of': of } }),
   characterBytes: hash => invoke('character_bytes', { hash }),
   keepCharacter: character => invoke('keep_character', { character }),
   removeCharacter: hash => invoke('remove_character', { hash }),
+  hadOnMarket: () => invoke('had_on_market'),
   keptScenes: () => invoke('kept_scenes'),
   keepScene: scene => invoke('keep_scene', { scene }),
   removeScene: id => invoke('remove_scene', { id }),

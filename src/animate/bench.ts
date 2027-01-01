@@ -733,14 +733,18 @@ export class Bench {
     return this.state.characters.find(each => each.hash === hash) ?? this.keepCharacter(hash, path)
   })
 
-  /** Brings one here from a shelf of LivLiv's (../livlivShelf.ts: take); one whose file is here already is told where it came from. */
-  takeLivLivCharacter = (shelf: Shelf, { id, package: file, rev }: Wanted): Promise<Character> => inTurn(async () => {
+  /**
+   * Brings one here from a shelf of LivLiv's (../livlivShelf.ts: take); one whose file is here already is told where it
+   * came from. `isLeft`: who asked for it is not signed in any more, and nothing is kept of it that was not here before.
+   */
+  takeLivLivCharacter = (shelf: Shelf, { id, package: file, rev }: Wanted, isLeft = () => false): Promise<Character> => inTurn(async () => {
     const got = await (shelf === 'market' ? this.host.livlivMarketDownload(id, rev || null) : shelf === 'mine' ? this.host.livlivDownload(file!) : this.host.livlivSampleDownload(file!))
     const came = got.rev ?? rev
     const from: CharacterFrom = { shelf, id, ...(came ? { rev: came } : {}) }
     const isIt = ({ hash }: Character) => hash === got.hash
     const there = this.state.characters.find(isIt) ?? (await this.listCharacters()).find(isIt)
-    if (!there) return this.keepCharacter(got.hash, `${id}.${MAKERS.livliv.ending}`, from)
+    if (!there) return this.keepCharacter(got.hash, `${id}.${MAKERS.livliv.ending}`, from, isLeft)
+    if (isLeft()) throw new Error('livliv-account-ended')
     const merged = mergeFrom(there.from, from)
     if (sameFrom(there.from, merged) && there.from!.rev === merged.rev) return there
     const told = { ...there, from: merged }
@@ -764,13 +768,13 @@ export class Bench {
     })
   }
 
-  /** Puts `character` in for each older version of it in the film, where they stand, with their toggles and feel. */
-  async replaceLivLiv(character: Character): Promise<void> {
+  /** Puts `character` in for each older version of it in the film, where they stand, with their toggles and feel; not once it `isLeft`. */
+  async replaceLivLiv(character: Character, isLeft = () => false): Promise<void> {
     if (this.olderOf(character).length === 0) return
     const film = this.film!.id
     const ready = await this.readyCharacter(character)
     // Each is waited for: another film may be open or a member removed by then.
-    for (const who of this.olderOf(character)) if (this.film?.id === film && this.olderOf(character).includes(who)) await this.putFigure(ready, { who })
+    for (const who of this.olderOf(character)) if (!isLeft() && this.film?.id === film && this.olderOf(character).includes(who)) await this.putFigure(ready, { who })
   }
 
   /** Retries loading figures whose files were previously missing (e.g. after downloading a Market character). */
@@ -789,11 +793,14 @@ export class Bench {
     }
   }
 
-  /** `path`: its file's, or one by its name. */
-  private async keepCharacter(hash: string, path: string, from?: CharacterFrom): Promise<Character> {
+  /** `path`: its file's, or one by its name; `isLeft`: as in takeLivLivCharacter. */
+  private async keepCharacter(hash: string, path: string, from?: CharacterFrom, isLeft = () => false): Promise<Character> {
+    const refuseLeft = () => { if (isLeft()) throw new Error('livliv-account-ended') }
     try {
+      refuseLeft()
       const kind = kindOfFile(path) === 'catchlight' ? 'catchlight' : 'livliv'
       const character = await characterIn(await this.characterFile(characterKey({ hash, ...(kind === 'catchlight' ? { kind } : {}) })), { hash, kind }, path, from)
+      refuseLeft()
       await this.host.keepCharacter(character)
       await this.listCharacters()
       return character

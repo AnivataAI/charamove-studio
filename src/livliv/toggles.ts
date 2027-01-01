@@ -66,14 +66,23 @@ const NAMES: Record<Feel, readonly string[]> = { turn: ['turn'], nod: ['nod'], h
 
 /** What `feel` makes of what its file has, `own`, by the names of the player's `tuning`. */
 export function feltOf(own: Readonly<Record<string, number | undefined>>, feel: TogglesAndFeel['feel'] = {}): Record<string, number> {
+  const most = mostFelt(own)
   return Object.fromEntries(FEELS.flatMap(each => NAMES[each].flatMap((name) => {
     const had = own[name]
-    return had === undefined ? [] : [[name, Math.min(Math.max(had, MOST[name] ?? Infinity), had * (feel[each] ?? 1))]]
+    return had === undefined ? [] : [[name, had * Math.min(feel[each] ?? 1, Math.max(1, most[each]))]]
   })))
 }
 
 /** How a character moves whose file does not say. */
 export const AS_DRAWN = { turn: 1, nod: 1, hair: 1, breath: 1, gaze: 1 }
+
+/** The most each can be set to for a character that moves as `own` says: past it she would move no more than before. Zero where she does not move at all, and nothing makes her. */
+export const mostFelt = (own: Readonly<Record<string, number | undefined>> = {}): Record<Feel, number> => Object.fromEntries(FEELS.map((name) => {
+  const [had, most] = [Math.max(own[name] ?? AS_DRAWN[name], ...NAMES[name].map(each => own[each] ?? 0)), MOST[name]]
+  // In the steps of a slider.
+  const times = had <= 0 ? 0 : most === undefined ? FEEL_MOST : Math.min(FEEL_MOST, Math.max(1, most / had))
+  return [name, Math.floor(times * 20 + 1e-6) / 20]
+})) as Record<Feel, number>
 
 /** Sets how it moves; `own`: what its file has. */
 export function feelOf(puppet: Pick<Puppet, 'tuning' | 'retune'>, own: Readonly<Record<string, number | undefined>>, feel: TogglesAndFeel['feel'] = {}): void {

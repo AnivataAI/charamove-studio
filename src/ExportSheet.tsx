@@ -99,7 +99,7 @@ export function ExportSheet({ host, name, target, held, version, editable, dirty
       onClose()
     } catch (error) {
       if ((error instanceof Error && error.message === CANCELLED) || !alive.current) return
-      onError(error, saveFirst)
+      onError(error instanceof Error && error.message === 'livliv-market-locked' ? new Error(copy.exportLivLivMarket) : error, saveFirst)
       onClose()
     } finally {
       if (alive.current) setDoing(null)

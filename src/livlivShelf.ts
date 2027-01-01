@@ -142,8 +142,9 @@ export class LivLivShelf {
   async take(bench: Pick<Bench, 'takeLivLivCharacter'>, shelf: Shelf, wanted: Wanted): Promise<Character> {
     const isNewest = !wanted.rev || wanted.rev === this.row(shelf, wanted.id)?.rev
     const turn = this.turns.account
+    const isLeft = () => shelf !== 'sample' && turn !== this.turns.account
     try {
-      const character = await bench.takeLivLivCharacter(shelf, wanted).catch(error => this.takeAnew(bench, shelf, wanted, isNewest, turn, error))
+      const character = await bench.takeLivLivCharacter(shelf, wanted, isLeft).catch(error => this.takeAnew(bench, shelf, wanted, isNewest, isLeft, error))
       const { from } = character
       if (from?.rev && isNewest && turn === this.turns.account && sameFrom(from, { shelf, id: wanted.id })) this.updateItemRev(shelf, wanted.id, from.rev)
       return character
@@ -155,13 +156,13 @@ export class LivLivShelf {
   }
 
   /** One of the Market was not to be had as her row says: it is read anew, for there may be a newer version of her, or she is not to be had any more (`livliv-state …`). */
-  private async takeAnew(bench: Pick<Bench, 'takeLivLivCharacter'>, shelf: Shelf, { id, rev }: Wanted, isNewest: boolean, turn: number, error: unknown): Promise<Character> {
+  private async takeAnew(bench: Pick<Bench, 'takeLivLivCharacter'>, shelf: Shelf, { id, rev }: Wanted, isNewest: boolean, isLeft: () => boolean, error: unknown): Promise<Character> {
     const code = codeOf(error)
     const isOld = code === 'livliv-rev-missing' && rev !== undefined && isNewest
-    if (shelf !== 'market' || !(isOld || code === 'livliv-refused 403') || turn !== this.turns.account) throw error
+    if (shelf !== 'market' || !(isOld || code === 'livliv-refused 403') || isLeft()) throw error
     await this.load(shelf, true)
-    if (turn !== this.turns.account) throw error
-    if (isOld) return bench.takeLivLivCharacter(shelf, { id })
+    if (isLeft()) throw error
+    if (isOld) return bench.takeLivLivCharacter(shelf, { id }, isLeft)
     const { state = 'ok' } = this.row(shelf, id) ?? {}
     throw state === 'ok' ? error : new Error(`livliv-state ${state}`)
   }

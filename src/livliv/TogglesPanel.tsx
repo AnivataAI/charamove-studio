@@ -14,8 +14,8 @@ import { FEEL_MOST, FEELS, nextToggles, statesOf, tidyLivLiv } from './toggles'
 const isRange = (event: SyntheticEvent) => (event.target as HTMLInputElement).type === 'range'
 
 /** A slider that is kept once it is let go of: the character is made anew each time. */
-function FeelSlider({ name, value, disabled, onChange }: { name: string, value: number, disabled: boolean, onChange: (value: number) => void }) {
-  const kept = Math.round(value * 100)
+function FeelSlider({ name, value, most, disabled, onChange }: { name: string, value: number, most: number, disabled: boolean, onChange: (value: number) => void }) {
+  const kept = Math.round(Math.min(value, most) * 100)
   const [draft, setDraft] = useState<number | null>(null)
   const draftRef = useRef<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -40,7 +40,7 @@ function FeelSlider({ name, value, disabled, onChange }: { name: string, value: 
     el.addEventListener('change', onNativeChange)
     return () => el.removeEventListener('change', onNativeChange)
   }, [])
-  const shown = { value: draft ?? kept, min: 0, max: FEEL_MOST * 100, disabled, onChange: set }
+  const shown = { value: draft ?? kept, min: 0, max: Math.round(most * 100), disabled, onChange: set }
   return (
     <div
       ref={box}
@@ -53,7 +53,7 @@ function FeelSlider({ name, value, disabled, onChange }: { name: string, value: 
       onBlur={event => ((event.target as HTMLInputElement).value === '' ? set(null) : keep())}
     >
       <span>{name}</span>
-      <Track name={name} step={5} middle {...shown} />
+      <Track name={name} step={5} middle={100} {...shown} />
       <NumberInput name={copy.numberOf(name)} className="number" {...shown} />
     </div>
   )
@@ -62,7 +62,8 @@ function FeelSlider({ name, value, disabled, onChange }: { name: string, value: 
 export function TogglesPanel({ bench, film, disabled }: { bench: Bench, film: Film, disabled: boolean }) {
   const [open, setOpen] = useState(false)
   const figure = film.figure!
-  const toggles = bench.abilities.get(figure.key)?.toggles
+  const can = bench.abilities.get(figure.key)
+  const toggles = can?.toggles
   if (!toggles) return null
 
   // She is made anew at each change; one who could not be is changed again.
@@ -85,7 +86,7 @@ export function TogglesPanel({ bench, film, disabled }: { bench: Bench, film: Fi
   }
   const toggle = (patch: Readonly<Record<string, boolean>>) => set({ toggles: nextToggles(toggles, chosen?.toggles, patch) })
   const slider = (name: Feel) => (
-    <FeelSlider key={name} name={words.livlivFeels[name]} value={feel[name] ?? 1} disabled={off} onChange={value => setFeel(name, value)} />
+    can?.felt?.[name] !== 0 && <FeelSlider key={name} name={words.livlivFeels[name]} most={can?.felt?.[name] ?? FEEL_MOST} value={feel[name] ?? 1} disabled={off} onChange={value => setFeel(name, value)} />
   )
   return (
     <div className="livliv-own">

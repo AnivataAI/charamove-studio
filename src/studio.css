@@ -729,7 +729,7 @@ textarea::-webkit-scrollbar-track { margin-block: 6px; }
 .terms-fold { margin: 6px 0 2px; padding: 6px 10px; border-radius: 10px; background: var(--well); font-size: 12.5px; }
 .terms-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; color: var(--dim); }
 .terms-fold > summary::-webkit-details-marker { display: none; }
-.terms-fold > summary::after { content: ""; flex: none; width: 6px; height: 6px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; transition: rotate 0.14s, margin 0.14s; }
+.terms-fold > summary::after { content: ""; flex: none; width: 6px; height: 6px; margin: -4px 4px 0 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; transition: rotate var(--quick), margin var(--quick); }
 .terms-fold[open] > summary::after { margin-top: 4px; rotate: 225deg; }
 .terms-fold > summary > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
 .terms-fold > summary > small { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; color: var(--dim); }
